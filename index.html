@@ -939,11 +939,69 @@ document.addEventListener("DOMContentLoaded", function () {
     return leaf;
   }
 
+  /* 紙をめくる音（ノイズを整形した「サッ…パサッ」） */
+  function playFlipSound() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      var t0 = audioCtx.currentTime + 0.02;
+      var dur = 0.38;
+
+      // 紙が擦れるスーッという音（ノイズ＋周波数が上がるバンドパス）
+      var len = Math.ceil(audioCtx.sampleRate * dur);
+      var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      var src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      var bp = audioCtx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 0.9;
+      bp.frequency.setValueAtTime(700, t0);
+      bp.frequency.exponentialRampToValueAtTime(2600, t0 + dur * 0.7);
+      bp.frequency.exponentialRampToValueAtTime(1200, t0 + dur);
+      var g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.2, t0 + 0.06);
+      g.gain.setValueAtTime(0.2, t0 + dur * 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(audioCtx.destination);
+      src.start(t0);
+      src.stop(t0 + dur);
+
+      // 最後に紙が落ち着く小さな「パサッ」
+      var len2 = Math.ceil(audioCtx.sampleRate * 0.06);
+      var buf2 = audioCtx.createBuffer(1, len2, audioCtx.sampleRate);
+      var d2 = buf2.getChannelData(0);
+      for (var j = 0; j < len2; j++) d2[j] = Math.random() * 2 - 1;
+      var src2 = audioCtx.createBufferSource();
+      src2.buffer = buf2;
+      var hp = audioCtx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 1500;
+      var g2 = audioCtx.createGain();
+      var t2 = t0 + dur * 0.8;
+      g2.gain.setValueAtTime(0.0001, t2);
+      g2.gain.exponentialRampToValueAtTime(0.16, t2 + 0.012);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.06);
+      src2.connect(hp);
+      hp.connect(g2);
+      g2.connect(audioCtx.destination);
+      src2.start(t2);
+      src2.stop(t2 + 0.07);
+    } catch (e) {}
+  }
+
   function flipPage(dir) {
     if (pageFlipping) return;
     var target = currentPage + dir;
     if (target < 0 || target >= pageEls.length) return;
     pageFlipping = true;
+    playFlipSound();
 
     // めくる紙の中身: 進むときは今のページ、戻るときは前のページ
     var contentPage = dir > 0 ? pageEls[currentPage] : pageEls[target];
