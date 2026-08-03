@@ -949,11 +949,25 @@ document.addEventListener("DOMContentLoaded", function () {
     return leaf;
   }
 
+  /* ページをめくる音（音声ファイル） */
+  var flipAudio = new Audio("page-flip.mp3");
+  flipAudio.preload = "auto";
+  flipAudio.volume = 0.7;
+
+  function playFlipSound() {
+    try {
+      flipAudio.currentTime = 0;
+      var p = flipAudio.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+
   function flipPage(dir) {
     if (pageFlipping) return;
     var target = currentPage + dir;
     if (target < 0 || target >= pageEls.length) return;
     pageFlipping = true;
+    playFlipSound();
 
     // めくる紙の中身: 進むときは今のページ、戻るときは前のページ
     var contentPage = dir > 0 ? pageEls[currentPage] : pageEls[target];
