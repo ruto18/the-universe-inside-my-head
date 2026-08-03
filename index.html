@@ -396,23 +396,18 @@ html, body {
   color: #fff;
 }
 
-/* ===== 整列モード（スクロール可能なグリッド） ===== */
+/* ===== 整列モード（8件ずつのページ＋本めくり） ===== */
 .grid-view {
   position: fixed;
   inset: 0;
   z-index: 25;
   display: none;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   background: #fff;
-  padding: 96px 20px 40px;
-  gap: 16px;
-  grid-template-columns: repeat(2, 1fr); /* スマホ：2列 */
-  align-content: start;
 }
 
 body.is-grid .grid-view {
-  display: grid;
+  display: block;
 }
 
 /* ドームへ戻るシーン転換：グリッド全体がズームアップしながら白へ消えていく */
@@ -425,12 +420,91 @@ body.is-grid .grid-view.is-zooming {
   transform: scale(1.22);
 }
 
+/* ページの束。ここに奥行きを付けて本めくりを立体的に見せる */
+.page-stack {
+  position: absolute;
+  inset: 0;
+  perspective: 1600px;
+}
+
+/* 1ページ = 全画面の紙。左端を綴じ目として回転する */
+.page {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 96px 20px 100px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr); /* スマホ：2列×4行 */
+  gap: 16px;
+  align-content: start;
+  transform-origin: left center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.page.is-flipping {
+  transition: transform 0.9s cubic-bezier(.45, .05, .35, 1);
+  will-change: transform;
+  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.18);
+}
+
 @media (min-width: 768px) {
-  .grid-view {
-    grid-template-columns: repeat(4, 1fr); /* PC：4列 */
+  .page {
+    grid-template-columns: repeat(4, 1fr); /* PC：4列×2行 */
     gap: 22px;
-    padding: 100px 40px 48px;
+    padding: 100px 40px 110px;
   }
+}
+
+/* ページ送りナビ */
+.page-nav {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.page-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid #222;
+  background: rgba(255, 255, 255, 0.92);
+  color: #222;
+  font-size: 1.5rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding-bottom: 4px;
+}
+
+.page-btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .page-btn:not(:disabled):hover {
+    background: #222;
+    color: #fff;
+  }
+}
+
+.page-indicator {
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  color: #222;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 999px;
+  padding: 6px 12px;
 }
 
 /* グリッドに入ったBOXは3D配置を解除して普通のカードにする */
@@ -614,8 +688,15 @@ body.is-grid .grid-view .box-inner {
     </div>
   </div>
 
-  <!-- 整列モード：BOXがここに移動してスクロール可能なグリッドで並ぶ -->
-  <div id="gridView" class="grid-view"></div>
+  <!-- 整列モード：BOXが8件ずつのページに分かれ、本のようにめくれる -->
+  <div id="gridView" class="grid-view">
+    <div id="pageStack" class="page-stack"></div>
+    <div class="page-nav">
+      <button id="pagePrev" class="page-btn" type="button" aria-label="前のページ">&#8249;</button>
+      <span id="pageIndicator" class="page-indicator">1 / 1</span>
+      <button id="pageNext" class="page-btn" type="button" aria-label="次のページ">&#8250;</button>
+    </div>
+  </div>
 
   <!-- 集合アニメ専用の無変形レイヤー（3D空間の外でカードを飛ばす） -->
   <div id="flipLayer" class="flip-layer"></div>
@@ -694,22 +775,100 @@ document.addEventListener("DOMContentLoaded", function () {
   var isGrid = false;
   var boxAnimating = false;
 
+  /* ===== ページ分割（8件ずつ）＋本めくり ===== */
+  var PAGE_SIZE = 8;
+  var pageStack = document.getElementById("pageStack");
+  var pagePrev = document.getElementById("pagePrev");
+  var pageNext = document.getElementById("pageNext");
+  var pageIndicator = document.getElementById("pageIndicator");
+  var pageEls = [];
+  var currentPage = 0;
+  var pageFlipping = false;
+  var domeOrderBoxes = null; // ドームでの並び順（戻すときに復元する）
+
+  function buildPages() {
+    var all = Array.prototype.slice.call(world.querySelectorAll(".box"));
+    domeOrderBoxes = all.slice();
+
+    // XとInstagramを最初のページの先頭に（X → Instagram の順）
+    var x = null, insta = null, rest = [];
+    all.forEach(function (b) {
+      var a = b.querySelector("a");
+      var href = a ? (a.getAttribute("href") || "") : "";
+      if (href.indexOf("x.com") !== -1) x = b;
+      else if (href.indexOf("instagram.com") !== -1) insta = b;
+      else rest.push(b);
+    });
+    var ordered = [];
+    if (x) ordered.push(x);
+    if (insta) ordered.push(insta);
+    ordered = ordered.concat(rest); // 新しいBOXは常に最後尾
+
+    pageStack.innerHTML = "";
+    pageEls = [];
+    for (var i = 0; i < ordered.length; i += PAGE_SIZE) {
+      var pg = document.createElement("div");
+      pg.className = "page";
+      for (var j = i; j < Math.min(i + PAGE_SIZE, ordered.length); j++) {
+        pg.appendChild(ordered[j]);
+      }
+      pageStack.appendChild(pg);
+      pageEls.push(pg);
+    }
+    currentPage = 0;
+    updatePageState();
+  }
+
+  function updatePageState() {
+    pageEls.forEach(function (pg, i) {
+      pg.style.zIndex = (i === currentPage) ? 2 : 1;
+      // めくり終わったページは左へ倒れたまま（裏面なので見えない）
+      pg.style.transform = (i < currentPage) ? "rotateY(-180deg)" : "rotateY(0deg)";
+    });
+    pageIndicator.textContent = (currentPage + 1) + " / " + Math.max(1, pageEls.length);
+    pagePrev.disabled = currentPage === 0;
+    pageNext.disabled = currentPage >= pageEls.length - 1;
+  }
+
+  function flipPage(dir) {
+    if (pageFlipping) return;
+    var target = currentPage + dir;
+    if (target < 0 || target >= pageEls.length) return;
+    pageFlipping = true;
+    // 進む: 今のページが左へめくれる / 戻る: 前のページが右へ開く
+    var moving = dir > 0 ? pageEls[currentPage] : pageEls[target];
+    moving.style.zIndex = 3;
+    if (dir > 0) pageEls[target].style.zIndex = 2;
+    moving.classList.add("is-flipping");
+    void moving.offsetWidth;
+    moving.style.transform = dir > 0 ? "rotateY(-180deg)" : "rotateY(0deg)";
+    setTimeout(function () {
+      moving.classList.remove("is-flipping");
+      currentPage = target;
+      updatePageState();
+      pageFlipping = false;
+    }, 950);
+  }
+
+  pagePrev.addEventListener("click", function () { flipPage(-1); });
+  pageNext.addEventListener("click", function () { flipPage(1); });
+
   function enterGrid() {
     isGrid = true;
     whistleBtn.setAttribute("aria-pressed", "true");
-    // BOXをドーム(#world)から整列グリッド(#gridView)へ移す（DOM順＝追加順を保持）
-    var boxes = world.querySelectorAll(".box");
-    for (var i = 0; i < boxes.length; i++) gridView.appendChild(boxes[i]);
+    // BOXをドーム(#world)から8件ずつのページへ振り分ける
+    buildPages();
     document.body.classList.add("is-grid");
-    gridView.scrollTop = 0;
   }
 
   function exitGrid() {
     isGrid = false;
     whistleBtn.setAttribute("aria-pressed", "false");
-    // BOXをグリッドからドームへ戻す
-    var boxes = gridView.querySelectorAll(".box");
-    for (var i = 0; i < boxes.length; i++) world.appendChild(boxes[i]);
+    // ドームでの元の並び順で戻す（追加順を保持）
+    var order = domeOrderBoxes ||
+      Array.prototype.slice.call(gridView.querySelectorAll(".box"));
+    for (var i = 0; i < order.length; i++) world.appendChild(order[i]);
+    domeOrderBoxes = null;
     document.body.classList.remove("is-grid");
     layout(); // ドーム上に並べ直す
   }
