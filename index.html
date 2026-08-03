@@ -952,7 +952,31 @@ document.addEventListener("DOMContentLoaded", function () {
   /* ページをめくる音（音声ファイル） */
   var flipAudio = new Audio("page-flip.mp3");
   flipAudio.preload = "auto";
-  flipAudio.volume = 0.7;
+  flipAudio.volume = 1;
+  flipAudio.load();
+
+  /* iOSなどは最初のユーザー操作の中で一度再生しないと以降鳴らないため、
+     初回タップ時に無音で鳴らして再生を解禁しておく */
+  var flipAudioUnlocked = false;
+  function unlockFlipAudio() {
+    if (flipAudioUnlocked) return;
+    flipAudioUnlocked = true;
+    var v = flipAudio.volume;
+    flipAudio.volume = 0;
+    var p = flipAudio.play();
+    if (p && p.then) {
+      p.then(function () {
+        flipAudio.pause();
+        flipAudio.currentTime = 0;
+        flipAudio.volume = v;
+      }).catch(function () {
+        flipAudio.volume = v;
+      });
+    } else {
+      flipAudio.volume = v;
+    }
+  }
+  document.addEventListener("pointerdown", unlockFlipAudio, { once: true });
 
   function playFlipSound() {
     try {
