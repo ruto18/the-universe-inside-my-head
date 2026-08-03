@@ -427,84 +427,160 @@ body.is-grid .grid-view.is-zooming {
   perspective: 1600px;
 }
 
-/* 1ページ = 全画面の紙。左端を綴じ目として回転する */
+/* 1ページ。実ページは回転せず、めくり中は下の.leaf（紙のクローン）が演じる */
 .page {
+  position: absolute;
+  inset: 0;
+}
+
+/* 紙の表面：カードのグリッドが載る */
+.page-front {
   position: absolute;
   inset: 0;
   background: #fff;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 96px 20px 100px;
+  padding: 96px 26px 60px;
   display: grid;
   grid-template-columns: repeat(2, 1fr); /* スマホ：2列×4行 */
   gap: 16px;
   align-content: start;
+}
+
+@media (min-width: 768px) {
+  .page-front {
+    grid-template-columns: repeat(4, 1fr); /* PC：4列×2行 */
+    gap: 22px;
+    padding: 100px 48px 70px;
+  }
+}
+
+/* ===== めくり中だけ現れる「1枚の紙」 =====
+   左右2枚継ぎで、根元と外側が時間差で曲がる＝紙のしなりを表現 */
+.leaf {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
   transform-origin: left center;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.leaf.fwd  { animation: leaf-root-fwd  1.15s cubic-bezier(.3, .06, .28, 1) both; }
+.leaf.back { animation: leaf-root-back 1.15s cubic-bezier(.3, .06, .28, 1) both; }
+
+@keyframes leaf-root-fwd {
+  from { transform: rotateY(0deg); }
+  to   { transform: rotateY(-180deg); }
+}
+
+@keyframes leaf-root-back {
+  from { transform: rotateY(-180deg); }
+  to   { transform: rotateY(0deg); }
+}
+
+.leaf-half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50.3%;
+  transform-style: preserve-3d;
+}
+
+.leaf-half.inner { left: 0; }
+
+.leaf-half.outer {
+  left: 49.9%;
+  transform-origin: left center;
+}
+
+/* 外側半分が遅れてついてくる＝紙が弓なりにたわむ */
+.leaf.fwd .leaf-half.outer  { animation: leaf-bend-fwd  1.15s cubic-bezier(.3, .06, .28, 1) both; }
+.leaf.back .leaf-half.outer { animation: leaf-bend-back 1.15s cubic-bezier(.3, .06, .28, 1) both; }
+
+@keyframes leaf-bend-fwd {
+  0%   { transform: rotateY(0deg); }
+  30%  { transform: rotateY(34deg); }
+  65%  { transform: rotateY(25deg); }
+  100% { transform: rotateY(0deg); }
+}
+
+@keyframes leaf-bend-back {
+  0%   { transform: rotateY(0deg); }
+  30%  { transform: rotateY(-34deg); }
+  65%  { transform: rotateY(-25deg); }
+  100% { transform: rotateY(0deg); }
+}
+
+.leaf-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #fff;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
-.page.is-flipping {
-  transition: transform 0.9s cubic-bezier(.45, .05, .35, 1);
-  will-change: transform;
-  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.18);
+/* 紙の裏面（白） */
+.leaf-face.backface {
+  transform: rotateY(180deg);
 }
 
-@media (min-width: 768px) {
-  .page {
-    grid-template-columns: repeat(4, 1fr); /* PC：4列×2行 */
-    gap: 22px;
-    padding: 100px 40px 110px;
-  }
-}
-
-/* ページ送りナビ */
-.page-nav {
+/* 紙の丸みを感じさせる陰影 */
+.leaf-half.inner .leaf-face::after {
+  content: "";
   position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.08));
+}
+
+.leaf-half.outer .leaf-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.10), rgba(0, 0, 0, 0) 45%);
+}
+
+/* ページ送り: 左右端の真ん中に置いた控えめな不等号 */
+.page-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.page-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  border: 1px solid #222;
-  background: rgba(255, 255, 255, 0.92);
-  color: #222;
-  font-size: 1.5rem;
+  background: none;
+  border: none;
+  padding: 14px 8px;
+  font-size: 2.1rem;
   line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: rgba(34, 34, 34, 0.32);
   cursor: pointer;
-  padding-bottom: 4px;
 }
 
-.page-btn:disabled {
-  opacity: 0.25;
-  cursor: default;
+.page-arrow.prev { left: 4px; }
+.page-arrow.next { right: 4px; }
+
+.page-arrow:disabled {
+  opacity: 0;
+  pointer-events: none;
 }
 
 @media (hover: hover) {
-  .page-btn:not(:disabled):hover {
-    background: #222;
-    color: #fff;
+  .page-arrow:not(:disabled):hover {
+    color: rgba(34, 34, 34, 0.8);
   }
 }
 
-.page-indicator {
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  color: #222;
-  background: rgba(255, 255, 255, 0.92);
-  border-radius: 999px;
-  padding: 6px 12px;
+/* ページ番号（右下に P1 のように表示） */
+.page-num {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 6;
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  color: rgba(34, 34, 34, 0.55);
 }
 
 /* グリッドに入ったBOXは3D配置を解除して普通のカードにする */
@@ -691,11 +767,9 @@ body.is-grid .grid-view .box-inner {
   <!-- 整列モード：BOXが8件ずつのページに分かれ、本のようにめくれる -->
   <div id="gridView" class="grid-view">
     <div id="pageStack" class="page-stack"></div>
-    <div class="page-nav">
-      <button id="pagePrev" class="page-btn" type="button" aria-label="前のページ">&#8249;</button>
-      <span id="pageIndicator" class="page-indicator">1 / 1</span>
-      <button id="pageNext" class="page-btn" type="button" aria-label="次のページ">&#8250;</button>
-    </div>
+    <button id="pagePrev" class="page-arrow prev" type="button" aria-label="前のページ">&#8249;</button>
+    <button id="pageNext" class="page-arrow next" type="button" aria-label="次のページ">&#8250;</button>
+    <span id="pageIndicator" class="page-num">P1</span>
   </div>
 
   <!-- 集合アニメ専用の無変形レイヤー（3D空間の外でカードを飛ばす） -->
@@ -809,9 +883,12 @@ document.addEventListener("DOMContentLoaded", function () {
     for (var i = 0; i < ordered.length; i += PAGE_SIZE) {
       var pg = document.createElement("div");
       pg.className = "page";
+      var front = document.createElement("div");
+      front.className = "page-front";
       for (var j = i; j < Math.min(i + PAGE_SIZE, ordered.length); j++) {
-        pg.appendChild(ordered[j]);
+        front.appendChild(ordered[j]);
       }
+      pg.appendChild(front);
       pageStack.appendChild(pg);
       pageEls.push(pg);
     }
@@ -822,12 +899,42 @@ document.addEventListener("DOMContentLoaded", function () {
   function updatePageState() {
     pageEls.forEach(function (pg, i) {
       pg.style.zIndex = (i === currentPage) ? 2 : 1;
-      // めくり終わったページは左へ倒れたまま（裏面なので見えない）
-      pg.style.transform = (i < currentPage) ? "rotateY(-180deg)" : "rotateY(0deg)";
+      pg.style.visibility = (i === currentPage) ? "" : "hidden";
     });
-    pageIndicator.textContent = (currentPage + 1) + " / " + Math.max(1, pageEls.length);
+    pageIndicator.textContent = "P" + (currentPage + 1);
     pagePrev.disabled = currentPage === 0;
     pageNext.disabled = currentPage >= pageEls.length - 1;
+  }
+
+  /* めくる紙を組み立てる：ページのクローンを左右半分ずつに継ぎ、
+     それぞれに白い裏面を付ける */
+  function buildLeaf(page) {
+    var pf = page.querySelector(".page-front");
+    var rect = pageStack.getBoundingClientRect();
+    var leaf = document.createElement("div");
+    var clones = [];
+    ["inner", "outer"].forEach(function (side) {
+      var half = document.createElement("div");
+      half.className = "leaf-half " + side;
+      var front = document.createElement("div");
+      front.className = "leaf-face front";
+      var clone = pf.cloneNode(true);
+      clone.style.position = "absolute";
+      clone.style.top = -pf.scrollTop + "px";
+      clone.style.bottom = "auto";
+      clone.style.left = (side === "inner" ? 0 : -rect.width / 2) + "px";
+      clone.style.width = rect.width + "px";
+      clone.style.height = rect.height + "px";
+      clone.style.overflow = "hidden";
+      front.appendChild(clone);
+      clones.push(clone);
+      var back = document.createElement("div");
+      back.className = "leaf-face backface";
+      half.appendChild(front);
+      half.appendChild(back);
+      leaf.appendChild(half);
+    });
+    return leaf;
   }
 
   function flipPage(dir) {
@@ -835,19 +942,27 @@ document.addEventListener("DOMContentLoaded", function () {
     var target = currentPage + dir;
     if (target < 0 || target >= pageEls.length) return;
     pageFlipping = true;
-    // 進む: 今のページが左へめくれる / 戻る: 前のページが右へ開く
-    var moving = dir > 0 ? pageEls[currentPage] : pageEls[target];
-    moving.style.zIndex = 3;
-    if (dir > 0) pageEls[target].style.zIndex = 2;
-    moving.classList.add("is-flipping");
-    void moving.offsetWidth;
-    moving.style.transform = dir > 0 ? "rotateY(-180deg)" : "rotateY(0deg)";
+
+    // めくる紙の中身: 進むときは今のページ、戻るときは前のページ
+    var contentPage = dir > 0 ? pageEls[currentPage] : pageEls[target];
+    var leaf = buildLeaf(contentPage);
+    leaf.className = "leaf " + (dir > 0 ? "fwd" : "back");
+    pageStack.appendChild(leaf);
+
+    if (dir > 0) {
+      // 紙が今のページを演じるので実ページは隠し、下に次のページを見せる
+      pageEls[currentPage].style.visibility = "hidden";
+      pageEls[target].style.visibility = "";
+      pageEls[target].style.zIndex = 2;
+    }
+    // 戻るときは今のページを見せたまま、紙が右へ開いてくる
+
     setTimeout(function () {
-      moving.classList.remove("is-flipping");
+      pageStack.removeChild(leaf);
       currentPage = target;
       updatePageState();
       pageFlipping = false;
-    }, 950);
+    }, 1200);
   }
 
   pagePrev.addEventListener("click", function () { flipPage(-1); });
