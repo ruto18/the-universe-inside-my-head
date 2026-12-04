@@ -32,7 +32,7 @@ window.createSolarPanorama = function (canvas, perspective) {
       uniform vec2 uYaw;
       uniform sampler2D uPanorama;
       const float PI = 3.14159265359;
-      const float EDGE = 0.5 / 2560.0;
+      const float EDGE = 0.5 / 3200.0;
       void main() {
         vec3 r = normalize(vec3(vPosition * uViewport * vec2(1.0, -1.0), -1.0));
         // Inverse of the world's rotateX(pitch) rotateY(yaw).
@@ -85,7 +85,7 @@ window.createSolarPanorama = function (canvas, perspective) {
   video.setAttribute("playsinline", "");
   video.preload = "none";
   canvas.after(video);
-  video.src = "media/solar-drift-v2.mp4";
+  video.src = "media/solar-drift-v3.mp4";
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   let active = false, frame = 0, lastTime = -1, videoFrame = null;
@@ -100,7 +100,7 @@ window.createSolarPanorama = function (canvas, perspective) {
       schedule();
     }
   };
-  poster.src = "media/solar-drift-v2.jpg";
+  poster.src = "media/solar-drift-v3.jpg";
 
   function schedule() {
     if (active && !frame && !gl.isContextLost()) frame = requestAnimationFrame(draw);
