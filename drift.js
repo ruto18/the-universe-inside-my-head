@@ -12,7 +12,12 @@
   ["review_02.webp",-15,10,12,7.8,0.55,1,31,0.8148148148148148],
   ["zenigeba.webp",24,17,24,3.7,3.65,1,19,0.6138528138528139],
   ["headphones-boy.webp",91,-10,18,5.0,4.85,-1,31,0.3175542406311637],
-  ["active_05.webp",139,22,16,6.1,5.3,1,31,0.8685714285714285]
+  ["active_05.webp",139,22,16,6.1,5.3,1,31,0.8685714285714285],
+  ["blonde-pixel.png",7,73.62,20,5.8,2.34,-1,26,0.742690058],
+  ["owl-ink.webp",-147,-66.17,21,5.5,1.51,1,15,0.603651987],
+  ["elephant-ink.webp",56,65.15,13,6.2,4.22,-1,23,1.804075235],
+  ["neko-ink.webp",-87,-67.97,12,6.0,5.42,1,18,2.060070671],
+  ["chameleon-ink.webp",115,-65.22,7.2,5.6,0.58,1,10,3.813186813]
   ];
 
   const state = ([, bearing, latitude, height, depth, phase, direction, inclination, aspect], seconds) => {
@@ -91,12 +96,14 @@
       if (!sprite.image.naturalWidth || gl.isContextLost()) return;
       sprite.texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, sprite.texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      const w = sprite.image.naturalWidth, h = sprite.image.naturalHeight;
+      const mipmapped = (w & (w - 1)) === 0 && (h & (h - 1)) === 0;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sprite.image);
-      gl.generateMipmap(gl.TEXTURE_2D);
+      if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
       dirty = true;
       schedule();
     }
