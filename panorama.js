@@ -32,7 +32,7 @@ window.createSolarPanorama = function (canvas, perspective) {
       uniform vec2 uYaw;
       uniform sampler2D uPanorama;
       const float PI = 3.14159265359;
-      const float EDGE = 0.5 / 1280.0;
+      const float EDGE = 0.5 / 2560.0;
       void main() {
         vec3 r = normalize(vec3(vPosition * uViewport * vec2(1.0, -1.0), -1.0));
         // Inverse of the world's rotateX(pitch) rotateY(yaw).
@@ -85,10 +85,12 @@ window.createSolarPanorama = function (canvas, perspective) {
   video.setAttribute("playsinline", "");
   video.preload = "none";
   canvas.after(video);
-  video.src = "media/solar-drift-v1.mp4";
+  video.src = "media/solar-drift-v2.mp4";
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  let active = false, frame = 0, lastTime = -1;
+  let active = false, frame = 0, lastTime = -1, videoFrame = null;
+  let videoDirty = true;
+  const nativeVideoFrames = typeof video.requestVideoFrameCallback === "function";
   let ready = false, dirty = true, pitch = 0, yaw = 0;
   const poster = new Image();
   poster.onload = () => {
@@ -98,18 +100,34 @@ window.createSolarPanorama = function (canvas, perspective) {
       schedule();
     }
   };
-  poster.src = "media/solar-drift-v1.jpg";
+  poster.src = "media/solar-drift-v2.jpg";
 
   function schedule() {
     if (active && !frame && !gl.isContextLost()) frame = requestAnimationFrame(draw);
   }
+  // Only upload decoded frames, not a fresh copy of the HD texture on each display refresh.
+  function watchVideo() {
+    if (!nativeVideoFrames || videoFrame !== null || !active || video.paused
+      || document.hidden || reduced.matches || gl.isContextLost()) return;
+    videoFrame = video.requestVideoFrameCallback(() => {
+      videoFrame = null;
+      videoDirty = true;
+      schedule();
+      watchVideo();
+    });
+  }
+  function stopWatchingVideo() {
+    if (videoFrame !== null) video.cancelVideoFrameCallback(videoFrame);
+    videoFrame = null;
+  }
   function draw() {
     frame = 0;
     if (!active) return;
-    if (!reduced.matches && video.readyState >= 2 && lastTime !== video.currentTime) {
+    if (!reduced.matches && video.readyState >= 2 && (videoDirty || (!nativeVideoFrames && lastTime !== video.currentTime))) {
       try {
         upload(video);
         lastTime = video.currentTime;
+        videoDirty = false;
         ready = dirty = true;
       } catch {
         // Keep the poster if the device can't supply decoded video frames.
@@ -119,7 +137,7 @@ window.createSolarPanorama = function (canvas, perspective) {
     if (ready && dirty) {
       const w = canvas.clientWidth, h = canvas.clientHeight;
       if (w && h) {
-        const scale = Math.min(window.devicePixelRatio || 1, 1600 / Math.max(w, h));
+        const scale = Math.min(window.devicePixelRatio || 1, 2240 / Math.max(w, h));
         const bw = Math.max(1, Math.round(w * scale)), bh = Math.max(1, Math.round(h * scale));
         if (canvas.width !== bw) canvas.width = bw;
         if (canvas.height !== bh) canvas.height = bh;
@@ -132,29 +150,34 @@ window.createSolarPanorama = function (canvas, perspective) {
         dirty = false;
       }
     }
-    if (!video.paused && !reduced.matches) schedule();
+    if (!nativeVideoFrames && !video.paused && !reduced.matches) schedule();
   }
   function playback() {
     if (active && !document.hidden && !reduced.matches) {
-      video.play().catch(schedule);
+      video.play().then(watchVideo).catch(schedule);
       schedule();
     } else {
       video.pause();
+      stopWatchingVideo();
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       if (active && !document.hidden && reduced.matches && poster.complete && poster.naturalWidth && !gl.isContextLost()) {
         upload(poster);
         lastTime = -1;
+        videoDirty = true;
         ready = dirty = true;
         schedule();
       }
     }
   }
-  video.addEventListener("loadeddata", schedule);
+  const refreshFrame = () => { videoDirty = true; schedule(); };
+  video.addEventListener("loadeddata", refreshFrame);
+  video.addEventListener("seeked", refreshFrame);
   window.addEventListener("resize", () => { dirty = true; schedule(); });
   canvas.addEventListener("webglcontextlost", () => {
     canvas.classList.remove("is-ready");
     video.pause();
+    stopWatchingVideo();
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
   });
