@@ -44,19 +44,46 @@
       corner: -1, back: [241 / 255, 231 / 255, 210 / 255] }
   ];
 
+  // Superimpose the first floating-sketches GIF's two distinct flight
+  // gestures on the spherical routes. Their float and fold clocks do not lock.
+  function paperFloat(paper, seconds) {
+    const first = paper.corner > 0;
+    const t = seconds * 2 * Math.PI / (first ? 9.7 : 12.3);
+    const s = Math.sin, c = Math.cos;
+    return first ? {
+      x: 0.137 * s(t + 0.03) + 0.045 * s(2 * t + 0.7),
+      y: 0.120 * c(t + 0.11) + 0.061 * s(2 * t - 0.9),
+      size: 0.370 + 0.087 * s(t + 0.63),
+      pitch: 0.22 * s(2 * t + 0.28) + 0.17 * s(t - 0.44),
+      yaw: 0.34 * s(t - 0.25) + 0.11 * c(2 * t),
+      roll: 0.28 * s(t - 0.78) + 0.11 * c(2 * t + 0.2)
+    } : {
+      x: 0.116 * s(-t + 0.33) + 0.046 * c(2 * t + 0.31),
+      y: 0.145 * c(t + 1.4) + 0.037 * s(2 * t + 0.32),
+      size: 0.386 + 0.081 * c(t + 0.08),
+      pitch: 0.26 * c(2 * t + 0.38) + 0.13 * c(t - 0.7),
+      yaw: 0.38 * c(t + 0.68) + 0.12 * s(2 * t),
+      roll: -0.27 * c(t + 0.88) + 0.09 * s(2 * t - 0.6)
+    };
+  }
+
   const paperState = (paper, seconds) => {
     const p = paper.phase;
-    const t = seconds * (paper.corner > 0 ? 1.17 : 1.31) * DEG;
+    const first = paper.corner > 0;
+    const t = seconds * (first ? 1.17 : 1.31) * DEG;
+    const launch = paperFloat(paper, 0), float = paperFloat(paper, seconds);
     const lo = paper.bearing * DEG + paper.direction * t + DEG *
-      (6 * (Math.sin(t + p) - Math.sin(p)) + 2 * (Math.sin(2 * t + p) - Math.sin(p)));
+      (6 * (Math.sin(t + p) - Math.sin(p)) + 2 * (Math.sin(2 * t + p) - Math.sin(p)) +
+      36 * (float.x - launch.x));
     const la = (paper.latitude + 12 * (Math.sin(t + p) - Math.sin(p)) +
-      3 * (Math.sin(seconds * 0.16 + p) - Math.sin(p))) * DEG;
-    const distance = paper.depth * (1 + 0.18 * Math.sin(t + p + 1.5) + 0.09 * Math.sin(seconds * 0.19 + p));
+      53 * (launch.y - float.y)) * DEG;
+    const distance = paper.depth * (1 + 0.10 * Math.sin(t + p + 1.5)) *
+      ((first ? 0.370 : 0.386) / float.size);
     return { paper, lo, la, distance, aspect: paper.aspect,
       halfHeight: Math.tan(0.5 * paper.height * DEG) * paper.depth,
-      tilt: (12 * Math.sin(seconds * 0.24 + p) + 5 * Math.cos(t + p)) * DEG,
-      bendPitch: 0.17 * Math.sin(seconds * 0.31 + p),
-      bendYaw: 0.18 * Math.sin(seconds * 0.23 + p),
+      tilt: float.roll + 5 * DEG * Math.cos(t + p),
+      bendPitch: float.pitch,
+      bendYaw: float.yaw,
       progress: (seconds % paper.period - paper.start) / paper.bendTime };
   };
 
