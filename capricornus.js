@@ -20,7 +20,6 @@ window.createCapricornus = function (svg, focal) {
   const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[1,7],[7,8],[8,9],[9,10],[10,11],[11,4]];
   const radians = Math.PI / 180, near = 0.015;
   const link = svg.querySelector("a");
-  const label = svg.querySelector(".capricornus-label");
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, cls) => {
     const el = document.createElementNS(ns, tag);
@@ -39,7 +38,8 @@ window.createCapricornus = function (svg, focal) {
   const horizon = svg.querySelector(".capricornus-horizon");
   const horizonText = horizon.querySelector("text");
   const actionText = "Alt・Azを表示";
-  let observer = null, timer = null, locating = false;
+  let observer = null, timer = null, watcher = null, locating = false;
+  let horizontal = null;
   function horizonAngles(latitude, longitude, now) {
     // USNO approximate sidereal time: UTC approximates UT1 here.
     // https://aa.usno.navy.mil/faq/GAST and https://aa.usno.navy.mil/faq/alt_az
@@ -62,13 +62,18 @@ window.createCapricornus = function (svg, focal) {
   function updateHorizon() {
     if (!observer || document.hidden) return;
     const { alt, az } = horizonAngles(observer.latitude, observer.longitude, Date.now());
+    horizontal = { pitch: alt * radians, yaw: az * radians };
+    render();
     const signedAlt = `${alt < 0 ? "−" : "+"}${Math.abs(alt).toFixed(1)}`;
     horizonText.textContent = `Alt ${signedAlt}° · Az ${((Math.round(az * 10) % 3600) / 10).toFixed(1)}°`;
   }
   function toggleHorizon() {
     if (locating) return;
     if (observer) {
+      navigator.geolocation.clearWatch(watcher); watcher = null;
       observer = null; clearInterval(timer); timer = null;
+      horizontal = null;
+      render();
       horizon.setAttribute("aria-pressed", "false");
       horizonText.textContent = actionText;
       return;
@@ -77,15 +82,21 @@ window.createCapricornus = function (svg, focal) {
     locating = true;
     horizonText.textContent = "位置情報を取得中…";
     // Location never leaves this page, is not stored, and is only requested on activation.
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
+    watcher = navigator.geolocation.watchPosition(({ coords }) => {
       locating = false;
       observer = { latitude: coords.latitude, longitude: coords.longitude };
       horizon.setAttribute("aria-pressed", "true");
       updateHorizon();
-      timer = setInterval(updateHorizon, 10000);
+      if (timer === null) timer = setInterval(updateHorizon, 10000);
     }, (error) => {
       locating = false;
+      if (observer && error.code !== 1) return;
+      if (watcher !== null) navigator.geolocation.clearWatch(watcher);
+      watcher = null; observer = null; horizontal = null;
+      clearInterval(timer); timer = null;
+      horizon.setAttribute("aria-pressed", "false");
       horizonText.textContent = error.code === 1 ? "位置情報が許可されていません" : "取得できません · 再試行";
+      render();
     }, { timeout: 10000, maximumAge: 0 });
   }
   horizon.addEventListener("click", toggleHorizon);
@@ -94,16 +105,10 @@ window.createCapricornus = function (svg, focal) {
   });
   document.addEventListener("visibilitychange", updateHorizon);
 
-  const pC = Math.cos(anchorPitch), pS = Math.sin(anchorPitch);
-  const yC = Math.cos(anchorYaw), yS = Math.sin(anchorYaw);
   const points = stars.map(([x, y, r]) => {
     const el = make("circle", "capricornus-dot");
     el.setAttribute("r", (r * drawingScale).toFixed(3));
-    // Inverse of the site's yaw/pitch camera transform. Theta stays
-    // anchored at its celestial direction while the trace keeps its shape.
-    const u = (x - 595.8) * planeScale, v = (y - 619.2) * planeScale;
-    const h = pC * v - pS, z = -pS * v - pC;
-    return [yC * u - yS * z, h, yS * u + yC * z, el];
+    return [(x - 595.8) * planeScale, (y - 619.2) * planeScale, el];
   });
 
   let pitch = 0, yaw = 0, width = svg.clientWidth, height = svg.clientHeight;
@@ -111,7 +116,14 @@ window.createCapricornus = function (svg, focal) {
     if (!width || !height) return;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const view = points.map(([x, y, z]) => {
+    // In local-sky mode yaw 0 is north and yaw +90° east. Without
+    // permission, keep the original fixed ICRS reference as a fallback.
+    const p = horizontal ? horizontal.pitch : anchorPitch;
+    const a = horizontal ? horizontal.yaw : anchorYaw;
+    const pC = Math.cos(p), pS = Math.sin(p), yC = Math.cos(a), yS = Math.sin(a);
+    const view = points.map(([u, v]) => {
+      const y = pC * v - pS, z0 = -pS * v - pC;
+      const x = yC * u - yS * z0, z = yS * u + yC * z0;
       const depth = -sy * x + cy * z;
       return [cy * x + sy * z, cp * y - sp * depth, -(sp * y + cp * depth)];
     });
@@ -140,7 +152,7 @@ window.createCapricornus = function (svg, focal) {
     ink.setAttribute("d", d);
     hit.setAttribute("d", d);
     points.forEach((point, i) => {
-      const el = point[3], v = view[i];
+      const el = point[2], v = view[i];
       if (v[2] < near) { el.setAttribute("visibility", "hidden"); return; }
       const [x, y] = project(v);
       el.removeAttribute("visibility");
@@ -149,11 +161,10 @@ window.createCapricornus = function (svg, focal) {
       if (x >= 0 && x <= width && y >= 0 && y <= height) visible = true;
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
-    label.setAttribute("visibility", visible ? "visible" : "hidden");
     horizon.setAttribute("visibility", visible ? "visible" : "hidden");
     horizon.setAttribute("tabindex", visible ? "0" : "-1");
     if (visible) {
-      const margin = 12, gap = 20, textWidth = 169, textHeight = 54;
+      const margin = 12, gap = 20, textWidth = 169, textHeight = 14;
       const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
       let x, y;
       if (right + gap + textWidth <= width - margin) {
@@ -166,8 +177,7 @@ window.createCapricornus = function (svg, focal) {
       }
       x = clamp(x, margin, width - textWidth - margin);
       y = clamp(y, margin + 10, height - textHeight - margin);
-      label.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
-      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${(y + 46).toFixed(2)})`);
+      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
     }
   }
 

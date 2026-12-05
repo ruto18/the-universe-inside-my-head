@@ -86,7 +86,6 @@ body.is-grid .stage .capricornus { display: none; }
   font: 11px system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
-.capricornus-label-title { font-weight: 650; }
 .capricornus-horizon { cursor: pointer; pointer-events: none; }
 .capricornus-horizon[visibility="visible"] .capricornus-horizon-hit { pointer-events: all; }
 .capricornus-horizon text { fill: #494949; }
@@ -226,7 +225,7 @@ body.is-grid .stage .capricornus { display: none; }
   }
 }
 
-/* ===== 頭上のドームに浮かぶBOX（空間内の固定位置） ===== */
+/* ===== 頭上のドームに浮かぶBOX ===== */
 .box {
   position: absolute;
   left: 0;
@@ -262,12 +261,20 @@ body.is-grid .stage .capricornus { display: none; }
   user-select: none;
   -webkit-user-drag: none;
   text-decoration: none;
-  animation: bob 6s ease-in-out infinite alternate;
+  transform: translate(-50%, -50%);
 }
 
-@keyframes bob {
-  from { transform: translate(-50%, -50%) translateY(-7px); }
-  to   { transform: translate(-50%, -50%) translateY(7px); }
+.stage.is-on .world .box-inner {
+  animation: card-float 12s ease-in-out infinite;
+}
+@keyframes card-float {
+  0%, 100% { transform: translate(-50%, -50%) translate3d(-14px, 1px, 3px) rotateZ(-1.3deg); }
+  25% { transform: translate(-50%, -50%) translate3d(2px, -18px, 11px) rotateZ(0.7deg); }
+  50% { transform: translate(-50%, -50%) translate3d(17px, -1px, -5px) rotateZ(1.6deg); }
+  75% { transform: translate(-50%, -50%) translate3d(-2px, 17px, -12px) rotateZ(-0.6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage.is-on .world .box-inner { animation: none; }
 }
 
 /* 下部のタイトル帯 */
@@ -691,7 +698,6 @@ body.is-grid .grid-view .box-inner {
     <canvas id="panorama" class="panorama" aria-hidden="true"></canvas>
     <svg id="capricornus" class="capricornus" xmlns="http://www.w3.org/2000/svg">
       <a href="mailto:hareate118@gmail.com" aria-label="山羊座：メールを作成" tabindex="-1"></a>
-      <text class="capricornus-label" visibility="hidden"><tspan class="capricornus-label-title" x="0" y="0">θ Capricorni (θ Cap)</tspan><tspan x="0" y="14">RA 21ʰ 05ᵐ 56.78ˢ</tspan><tspan x="0" y="28">Dec −17° 13′ 57.76″ (ICRS)</tspan></text>
       <g class="capricornus-horizon" role="button" tabindex="-1" aria-pressed="false" visibility="hidden">
         <rect class="capricornus-horizon-hit" x="-4" y="-13" width="166" height="25" rx="4" fill="transparent"/>
         <text class="capricornus-label" aria-live="polite">Alt・Azを表示</text>
@@ -890,7 +896,7 @@ body.is-grid .grid-view .box-inner {
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
 <script src="drift.js?v=10"></script>
-<script src="capricornus.js?v=4"></script>
+<script src="capricornus.js?v=5"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");
@@ -1450,8 +1456,8 @@ document.addEventListener("DOMContentLoaded", function () {
         " translateZ(" + (-RADIUS) + "px)";
       var inner = boxes[i].querySelector(".box-inner");
       if (inner) {
-        inner.style.animationDuration = (5 + (i % 4) * 1.3) + "s";
-        inner.style.animationDelay = -(i * 1.7) + "s";
+        inner.style.animationDuration = (10 + (i % 5) * 1.7) + "s";
+        inner.style.animationDelay = -(i * 2.13) + "s";
       }
     }
   }
@@ -1461,16 +1467,14 @@ document.addEventListener("DOMContentLoaded", function () {
   /* ===== 視点操作（立ち位置固定・首＝眼球の回転のみ） ===== */
   var yaw = 0;      // 左右 360度
   var pitch = -90;  // 上下 -90(足元)〜+90(真上)。ページを開いた時は足元を見ている
-  var floatPitch = 0; // 自動回転中のフワフワした揺らぎ（上下）
-  var floatYaw = 0;   // 同（左右）
 
   function updateView() {
-    panorama.setView(pitch + floatPitch, yaw + floatYaw);
-    setConstellationView(pitch + floatPitch, yaw + floatYaw);
+    panorama.setView(pitch, yaw);
+    setConstellationView(pitch, yaw);
     world.style.transform =
       "translateZ(" + PERSPECTIVE + "px)" +
-      " rotateX(" + (pitch + floatPitch) + "deg)" +
-      " rotateY(" + (yaw + floatYaw) + "deg)";
+      " rotateX(" + pitch + "deg)" +
+      " rotateY(" + yaw + "deg)";
   }
 
   /* 首をなめらかに動かす（ON/OFF切り替え時） */
@@ -1507,7 +1511,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
   stage.addEventListener("pointerdown", function (e) {
     dragDist = 0;
-    markInteraction();
     if (!stage.classList.contains("is-live")) return;
     if (gyroActive) return; // 端末の動きで見渡し中はドラッグと競合させない
     isDragging = true;
@@ -1519,7 +1522,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
   stage.addEventListener("pointermove", function (e) {
     if (!isDragging) return;
-    markInteraction();
     var dx = e.clientX - lastX;
     var dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -1542,7 +1544,6 @@ document.addEventListener("DOMContentLoaded", function () {
   function endDrag() {
     if (!isDragging) return;
     isDragging = false;
-    markInteraction();
     stage.classList.remove("is-dragging");
   }
 
@@ -1553,7 +1554,6 @@ document.addEventListener("DOMContentLoaded", function () {
   /* ホイール: 縦で見上げ/見下ろし、横で左右 */
   stage.addEventListener("wheel", function (e) {
     if (!stage.classList.contains("is-live")) return;
-    markInteraction();
     e.preventDefault();
     yaw += e.deltaX * 0.1;
     pitch += e.deltaY * 0.1;
@@ -1578,52 +1578,12 @@ document.addEventListener("DOMContentLoaded", function () {
   updateClock();
   window.__updateClock = updateClock;
 
-  /* ===== 放置すると自動でゆっくりフワフワ回転 ===== */
-  var lastInteractionTime = performance.now();
-  var IDLE_DELAY = 3000;       // 3秒操作がなかったら
-  var AUTO_ROTATE_SPEED = 1.0; // 度/秒
-  var autoRamp = 0;            // 0→1 に徐々に立ち上げて、動き出し／止まりをなめらかに
-
-  function markInteraction() {
-    lastInteractionTime = performance.now();
-  }
-
-  var autoRotateLastFrame = null;
-  function autoRotateLoop(t) {
-    if (autoRotateLastFrame === null) autoRotateLastFrame = t;
-    var dt = (t - autoRotateLastFrame) / 1000;
-    autoRotateLastFrame = t;
-
-    // 集合/散開アニメ中は時計の更新を止めて描画負荷を下げる
+  // 時刻だけ更新し、視点は操作・端末の動き・ON/OFFのときだけ変える。
+  function clockLoop() {
     if (!boxAnimating) updateClock();
-
-    var idle =
-      stage.classList.contains("is-live") &&
-      !isGrid &&
-      !isDragging &&
-      !gyroActive &&
-      !viewAnim &&
-      (t - lastInteractionTime) > IDLE_DELAY;
-
-    // なめらかに加速・減速させる係数（時定数およそ1.3秒）
-    autoRamp += ((idle ? 1 : 0) - autoRamp) * Math.min(1, dt * 0.8);
-
-    if (autoRamp > 0.001) {
-      // ゆっくり右回転
-      yaw += AUTO_ROTATE_SPEED * autoRamp * dt;
-      // フワフワと漂うような上下・左右の揺らぎ（周期の違う正弦波を重ねる）
-      var s = t / 1000;
-      floatPitch = (Math.sin(s * 0.45) * 1.6 + Math.sin(s * 0.23) * 0.9) * autoRamp;
-      floatYaw = (Math.sin(s * 0.37 + 1.0) * 1.4 + Math.sin(s * 0.19) * 0.8) * autoRamp;
-      updateView();
-    } else if (floatPitch !== 0 || floatYaw !== 0) {
-      floatPitch = 0;
-      floatYaw = 0;
-      updateView();
-    }
-    requestAnimationFrame(autoRotateLoop);
+    requestAnimationFrame(clockLoop);
   }
-  requestAnimationFrame(autoRotateLoop);
+  requestAnimationFrame(clockLoop);
 
   /* 動作確認用（コンソールから視点を動かせる） */
   window.__setView = function (p, y) {
