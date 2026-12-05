@@ -424,7 +424,10 @@ body.is-grid .stage .clock-north,
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 30;
+  z-index: 40;
+  /* Keep the touch target on its own layer above the moving 3D scene. */
+  transform: translateZ(0);
+  touch-action: manipulation;
   width: 56px;
   height: 56px;
   border-radius: 50%;
@@ -468,6 +471,7 @@ body.is-grid .gyro-btn.is-visible {
 /* デフォルトは「360°に斜線」＝オフ状態 */
 .gyro-btn::after {
   content: "";
+  pointer-events: none;
   position: absolute;
   left: 9px;
   right: 9px;
@@ -483,6 +487,10 @@ body.is-grid .gyro-btn.is-visible {
 /* 有効中は斜線が消えて反転表示 */
 .gyro-btn.is-tracking::after {
   opacity: 0;
+}
+
+.gyro-btn[aria-busy="true"] {
+  border-style: dashed;
 }
 
 .gyro-btn.is-tracking {
@@ -1179,6 +1187,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function enterGrid() {
     isGrid = true;
+    if (gyroWanted && !gyroActive) disableGyro();
     whistleBtn.setAttribute("aria-pressed", "true");
     // BOXをドーム(#world)から8件ずつのページへ振り分ける
     buildPages();
@@ -1392,6 +1401,10 @@ document.addEventListener("DOMContentLoaded", function () {
      デフォルトはオフ（360°に斜線）。タップで有効になり、
      端末の向き（deviceorientation）に合わせて視点が動く。 */
   var gyroActive = false;
+  var gyroWanted = false;
+  var gyroPermission = null;
+  var gyroPermissionGranted = false;
+  var gyroFrame = null;
   var gyroView = null; // CSS world → camera, three orthonormal rows
   var gyroRelativeOffset = null;
   var gyroAngles = null;
@@ -1484,12 +1497,24 @@ document.addEventListener("DOMContentLoaded", function () {
       else gyroCompassOffset += gyroDelta(measuredOffset - gyroCompassOffset) * 0.12;
     }
     gyroAngles = [a, b, g, absolute];
-    renderGyroView();
+    queueGyroView();
+  }
+
+  function queueGyroView() {
+    if (!gyroActive || gyroFrame !== null) return;
+    gyroFrame = requestAnimationFrame(function () {
+      gyroFrame = null;
+      renderGyroView();
+    });
   }
 
   function enableGyro() {
+    if (!stage.classList.contains("is-on") || isGrid) return;
+    gyroWanted = true;
+
     function start() {
-      if (gyroActive || !stage.classList.contains("is-on") || isGrid) return;
+      gyroBtn.removeAttribute("aria-busy");
+      if (!gyroWanted || gyroActive || !stage.classList.contains("is-on") || isGrid) return;
       gyroRelativeOffset = null;
       gyroAngles = null;
       gyroCompassOffset = null;
@@ -1502,18 +1527,39 @@ document.addEventListener("DOMContentLoaded", function () {
       gyroBtn.classList.add("is-tracking");
       gyroBtn.setAttribute("aria-pressed", "true");
     }
-    if (window.DeviceOrientationEvent &&
-        typeof DeviceOrientationEvent.requestPermission === "function") {
-      DeviceOrientationEvent.requestPermission(true).then(function (state) {
-        if (state === "granted") start();
-      }).catch(function () {});
-    } else {
+
+    if (gyroPermissionGranted || !window.DeviceOrientationEvent ||
+        typeof DeviceOrientationEvent.requestPermission !== "function") {
       start();
+      return;
     }
+    gyroBtn.setAttribute("aria-busy", "true");
+    if (gyroPermission) return;
+    try {
+      gyroPermission = DeviceOrientationEvent.requestPermission(true);
+    } catch (e) {
+      disableGyro();
+      return;
+    }
+    gyroPermission.then(function (state) {
+      gyroPermission = null;
+      gyroPermissionGranted = state === "granted";
+      if (gyroPermissionGranted) start();
+      else disableGyro();
+    }, function () {
+      gyroPermission = null;
+      disableGyro();
+    });
   }
 
   function disableGyro() {
+    gyroWanted = false;
     gyroActive = false;
+    if (gyroFrame !== null) cancelAnimationFrame(gyroFrame);
+    gyroFrame = null;
+    gyroBtn.removeAttribute("aria-busy");
+    gyroBtn.classList.remove("is-tracking");
+    gyroBtn.setAttribute("aria-pressed", "false");
     if (gyroView) {
       var r = gyroView;
       var az = Math.hypot(r[6], r[8]) > 0.02
@@ -1527,8 +1573,6 @@ document.addEventListener("DOMContentLoaded", function () {
     stage.classList.remove("gyro-north-unavailable");
     window.removeEventListener("deviceorientationabsolute", onDeviceOrientation);
     window.removeEventListener("deviceorientation", onDeviceOrientation);
-    gyroBtn.classList.remove("is-tracking");
-    gyroBtn.setAttribute("aria-pressed", "false");
     gyroBtn.setAttribute("aria-label", "端末の動きで見渡す");
     gyroBtn.removeAttribute("title");
     delete gyroBtn.dataset.northMode;
@@ -1536,12 +1580,12 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   if (screen.orientation && typeof screen.orientation.addEventListener === "function") {
-    screen.orientation.addEventListener("change", renderGyroView);
+    screen.orientation.addEventListener("change", queueGyroView);
   }
-  window.addEventListener("orientationchange", renderGyroView);
+  window.addEventListener("orientationchange", queueGyroView);
 
   gyroBtn.addEventListener("click", function () {
-    if (gyroActive) {
+    if (gyroWanted) {
       disableGyro();
     } else {
       enableGyro();
