@@ -37,10 +37,10 @@
   // The two sheets have independent courses and fold clocks.
   const papers = [
     { file: "sketch-2636.webp", bearing: -7, latitude: 31, direction: 1, phase: 0.05,
-      depth: 6.9, height: 7.4, aspect: 1.40625, period: 7.5, start: 0.85, bendTime: 3.45,
+      depth: 6.9, height: 7.4, aspect: 1.40625, bendTime: 3.45,
       corner: 1, back: [225 / 255, 218 / 255, 201 / 255] },
     { file: "sketch-2635.webp", bearing: 166, latitude: -12, direction: -1, phase: 2.91,
-      depth: 6.7, height: 7.0, aspect: 1.323529412, period: 9.2, start: 2.35, bendTime: 3.95,
+      depth: 6.7, height: 7.0, aspect: 1.323529412, bendTime: 3.95,
       corner: -1, back: [241 / 255, 231 / 255, 210 / 255] }
   ];
 
@@ -67,6 +67,18 @@
     };
   }
 
+  // The hold timers count only drifting time, not either paper's turn.
+  const FIRST_DRIFT = 5, SECOND_DRIFT = 8;
+  const SECOND_TURN = FIRST_DRIFT + papers[0].bendTime + SECOND_DRIFT;
+  const PAPER_TURN_WINDOW = SECOND_TURN + papers[1].bendTime;
+  function paperTurnProgress(paper, seconds) {
+    const slot = paper.corner > 0 ? FIRST_DRIFT : SECOND_TURN;
+    const elapsed = seconds % PAPER_TURN_WINDOW - slot;
+    if (elapsed < 0) return 0;
+    if (elapsed >= paper.bendTime) return 1;
+    return 0.018 + 0.973 * (elapsed / paper.bendTime);
+  }
+
   const paperState = (paper, seconds) => {
     const p = paper.phase;
     const first = paper.corner > 0;
@@ -84,7 +96,7 @@
       tilt: float.roll + 5 * DEG * Math.cos(t + p),
       bendPitch: float.pitch,
       bendYaw: float.yaw,
-      progress: (seconds % paper.period - paper.start) / paper.bendTime };
+      progress: paperTurnProgress(paper, seconds) };
   };
 
   function ease(lo, hi, v) {
