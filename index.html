@@ -56,6 +56,29 @@ html, body {
   opacity: 1;
 }
 
+.capricornus {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: none;
+  pointer-events: none;
+}
+.stage.is-live .capricornus { display: block; }
+body.is-grid .stage .capricornus { display: none; }
+.capricornus-ink, .capricornus-hit {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.capricornus-ink { stroke: #383838; stroke-width: 1.15px; }
+.capricornus-hit { stroke: transparent; stroke-width: 24px; pointer-events: stroke; }
+.capricornus-dot { fill: #383838; pointer-events: visiblePainted; }
+.capricornus-hit, .capricornus-dot { cursor: pointer; }
+.capricornus a:focus-visible { outline: none; }
+.capricornus a:focus-visible .capricornus-ink { stroke-width: 2.4px; }
+
 .panorama-source {
   position: absolute;
   width: 1px;
@@ -647,6 +670,9 @@ body.is-grid .grid-view .box-inner {
   <!-- 3D空間: 太陽系（足元）とBOX（頭上のドーム）が固定配置されている -->
   <div id="stage" class="stage">
     <canvas id="panorama" class="panorama" aria-hidden="true"></canvas>
+    <svg id="capricornus" class="capricornus" xmlns="http://www.w3.org/2000/svg">
+      <a href="mailto:hareate118@gmail.com" aria-label="山羊座：メールを作成" tabindex="-1"></a>
+    </svg>
     <div id="world" class="world">
 
       <!-- 足元の太陽系 -->
@@ -840,6 +866,7 @@ body.is-grid .grid-view .box-inner {
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
 <script src="drift.js?v=10"></script>
+<script src="capricornus.js?v=1"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");
@@ -856,6 +883,9 @@ document.addEventListener("DOMContentLoaded", function () {
   var panorama = window.createSolarPanorama
     ? window.createSolarPanorama(document.getElementById("panorama"), PERSPECTIVE)
     : { setView: function () {}, setActive: function () {} };
+  var setConstellationView = window.createCapricornus
+    ? window.createCapricornus(document.getElementById("capricornus"), PERSPECTIVE)
+    : function () {};
   var RADIUS = 850;      // BOXドームの半径
 
   /* ===== ON / OFF =====
@@ -1412,6 +1442,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateView() {
     panorama.setView(pitch + floatPitch, yaw + floatYaw);
+    setConstellationView(pitch + floatPitch, yaw + floatYaw);
     world.style.transform =
       "translateZ(" + PERSPECTIVE + "px)" +
       " rotateX(" + (pitch + floatPitch) + "deg)" +
