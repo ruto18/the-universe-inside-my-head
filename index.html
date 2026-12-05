@@ -72,9 +72,9 @@ body.is-grid .stage .capricornus { display: none; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.capricornus-ink { stroke: #383838; stroke-width: 1.15px; }
+.capricornus-ink { stroke: #000; stroke-width: 0.9px; }
 .capricornus-hit { stroke: transparent; stroke-width: 24px; pointer-events: stroke; }
-.capricornus-dot { fill: #383838; pointer-events: visiblePainted; }
+.capricornus-dot { fill: #000; pointer-events: visiblePainted; }
 .capricornus-hit, .capricornus-dot { cursor: pointer; }
 .capricornus a:focus-visible { outline: none; }
 .capricornus a:focus-visible .capricornus-ink { stroke-width: 2.4px; }
@@ -866,7 +866,7 @@ body.is-grid .grid-view .box-inner {
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
 <script src="drift.js?v=10"></script>
-<script src="capricornus.js?v=1"></script>
+<script src="capricornus.js?v=2"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");

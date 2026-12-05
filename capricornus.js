@@ -1,20 +1,23 @@
-/* Earth-centered celestial directions: Hipparcos I/239 (ICRS), VizieR.
-   Stick figure: Stellarium Western sky culture, Capricornus.
-   https://cdsarc.cds.unistra.fr/viz-bin/cat/I/239
-   https://github.com/Stellarium/stellarium-skycultures/blob/master/western/index.json */
+/* User-approved Capricornus trace; direction anchored at Theta Capricorni
+   (Hipparcos I/239 ICRS: RA 316.48658082°, declination -17.23271095°).
+   Reference artwork geometry is preserved in the tangent plane, rather
+   than treating the rescaled drawing as individual catalog coordinates. */
 window.createCapricornus = function (svg, focal) {
   const stars = [
-    [304.51341030, -12.54485877, 3.58], // HIP 100064
-    [305.25269347, -14.78140119, 3.05], // HIP 100345
-    [316.48658082, -17.23271095, 4.08], // HIP 104139
-    [320.56157261, -16.83455521, 4.28], // HIP 105515
-    [325.02225935, -16.66225343, 3.69], // HIP 106985
-    [326.75952199, -16.12656595, 2.85], // HIP 107556
-    [321.66678212, -22.41137838, 3.77], // HIP 105881
-    [311.52402547, -25.27051682, 4.13], // HIP 102485
-    [312.95540084, -26.91912642, 4.12]  // HIP 102978
+    [284.7, 601.6, 6.5],
+    [338.2, 613.8, 4.3],
+    [473.1, 610.9, 4.2],
+    [595.8, 619.2, 4.5],
+    [935.5, 545.4, 6.4],
+    [959.7, 475.0, 4.0],
+    [966.0, 474.5, 3.2],
+    [367.3, 701.0, 3.7],
+    [449.6, 788.3, 4.6],
+    [594.0, 863.5, 3.7],
+    [703.3, 920.7, 4.4],
+    [743.5, 869.1, 4.4]
   ];
-  const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[3,6],[6,2],[1,7],[2,8]];
+  const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[1,7],[7,8],[8,9],[9,10],[10,11],[11,4]];
   const radians = Math.PI / 180, near = 0.015;
   const link = svg.querySelector("a");
   const ns = "http://www.w3.org/2000/svg";
@@ -26,13 +29,22 @@ window.createCapricornus = function (svg, focal) {
   };
   const ink = make("path", "capricornus-ink");
   const hit = make("path", "capricornus-hit");
-  // The virtual observer is at the Earth's center. +Y on screen is down;
-  // yaw zero is the equinox and east (increasing right ascension) is left.
-  const points = stars.map(([ra, dec, mag]) => {
-    const a = ra * radians, d = dec * radians;
+  // On-axis width 150 CSS px at the site's nominal focal length of 900px.
+  // The drifting chameleon's unrotated nominal width is ~125 CSS px.
+  const drawingScale = 150 / (966 - 284.7);
+  const planeScale = drawingScale / 900;
+  const anchorPitch = -17.23271095 * radians;
+  const anchorYaw = 43.51341918 * radians;
+  const pC = Math.cos(anchorPitch), pS = Math.sin(anchorPitch);
+  const yC = Math.cos(anchorYaw), yS = Math.sin(anchorYaw);
+  const points = stars.map(([x, y, r]) => {
     const el = make("circle", "capricornus-dot");
-    el.setAttribute("r", (2.45 + (4.3 - mag) * 0.85).toFixed(2));
-    return [-Math.sin(a) * Math.cos(d), -Math.sin(d), -Math.cos(a) * Math.cos(d), el];
+    el.setAttribute("r", (r * drawingScale).toFixed(3));
+    // Inverse of the site's yaw/pitch camera transform. Theta stays
+    // anchored at its celestial direction while the trace keeps its shape.
+    const u = (x - 595.8) * planeScale, v = (y - 619.2) * planeScale;
+    const h = pC * v - pS, z = -pS * v - pC;
+    return [yC * u - yS * z, h, yS * u + yC * z, el];
   });
 
   let pitch = 0, yaw = 0, width = svg.clientWidth, height = svg.clientHeight;
