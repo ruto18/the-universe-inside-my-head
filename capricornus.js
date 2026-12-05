@@ -22,6 +22,7 @@ window.createCapricornus = function (svg, focal) {
   const radians = Math.PI / 180, near = 0.015;
   const link = svg.querySelector("a");
   const coordinates = svg.querySelector(".capricornus-local-coordinates");
+  const zoneNote = svg.querySelector(".capricornus-timezone-note");
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, cls) => {
     const el = document.createElementNS(ns, tag);
@@ -135,11 +136,15 @@ window.createCapricornus = function (svg, focal) {
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
     const y = bottom + 23, margin = 85;
-    const show = Boolean(coordinates.textContent) && visible && y + 5 <= height && y >= 12 && width >= margin * 2;
+    const show = Boolean(coordinates.textContent) && visible && y + 19 <= height && y >= 12 && width >= margin * 2;
     coordinates.setAttribute("visibility", show ? "visible" : "hidden");
+    zoneNote.setAttribute("visibility", show ? "visible" : "hidden");
     if (show) {
-      coordinates.setAttribute("x", Math.max(margin, Math.min((left + right) / 2, width - margin)).toFixed(2));
+      const x = Math.max(margin, Math.min((left + right) / 2, width - margin)).toFixed(2);
+      coordinates.setAttribute("x", x);
       coordinates.setAttribute("y", y.toFixed(2));
+      zoneNote.setAttribute("x", x);
+      zoneNote.setAttribute("y", (y + 14).toFixed(2));
     }
   }
 

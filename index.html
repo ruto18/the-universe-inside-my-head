@@ -86,6 +86,7 @@ body.is-grid .stage .capricornus { display: none; }
   font: 11px system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
+.capricornus-timezone-note { font-size: 10px; fill: #666; }
 .capricornus a:focus-visible { outline: none; }
 .capricornus a:focus-visible .capricornus-ink { stroke-width: 2.4px; }
 
@@ -691,6 +692,7 @@ body.is-grid .grid-view .box-inner {
     <svg id="capricornus" class="capricornus" xmlns="http://www.w3.org/2000/svg">
       <a href="mailto:hareate118@gmail.com" aria-label="山羊座：メールを作成" tabindex="-1"></a>
       <text class="capricornus-local-coordinates" text-anchor="middle" visibility="hidden"></text>
+      <text class="capricornus-local-coordinates capricornus-timezone-note" text-anchor="middle" visibility="hidden">Based on time zone</text>
     </svg>
     <div id="world" class="world">
 
@@ -886,7 +888,7 @@ body.is-grid .grid-view .box-inner {
 
 <script src="drift.js?v=10"></script>
 <script src="sky-timezones.js?v=1"></script>
-<script src="capricornus.js?v=9"></script>
+<script src="capricornus.js?v=10"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");
