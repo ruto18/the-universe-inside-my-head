@@ -76,6 +76,17 @@ body.is-grid .stage .capricornus { display: none; }
 .capricornus-hit { stroke: transparent; stroke-width: 24px; pointer-events: stroke; }
 .capricornus-dot { fill: #000; pointer-events: visiblePainted; }
 .capricornus-hit, .capricornus-dot { cursor: pointer; }
+.capricornus-label {
+  pointer-events: none;
+  fill: #323232;
+  stroke: #fff;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+  font: 11px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.capricornus-label-title { font-weight: 650; }
 .capricornus a:focus-visible { outline: none; }
 .capricornus a:focus-visible .capricornus-ink { stroke-width: 2.4px; }
 
@@ -672,6 +683,7 @@ body.is-grid .grid-view .box-inner {
     <canvas id="panorama" class="panorama" aria-hidden="true"></canvas>
     <svg id="capricornus" class="capricornus" xmlns="http://www.w3.org/2000/svg">
       <a href="mailto:hareate118@gmail.com" aria-label="山羊座：メールを作成" tabindex="-1"></a>
+      <text class="capricornus-label" visibility="hidden"><tspan class="capricornus-label-title" x="0" y="0">θ Capricorni (θ Cap)</tspan><tspan x="0" y="14">RA 21ʰ 05ᵐ 56.78ˢ</tspan><tspan x="0" y="28">Dec −17° 13′ 57.76″ (ICRS)</tspan></text>
     </svg>
     <div id="world" class="world">
 
@@ -866,7 +878,7 @@ body.is-grid .grid-view .box-inner {
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
 <script src="drift.js?v=10"></script>
-<script src="capricornus.js?v=2"></script>
+<script src="capricornus.js?v=3"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");

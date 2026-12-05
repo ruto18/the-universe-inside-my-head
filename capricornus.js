@@ -20,6 +20,7 @@ window.createCapricornus = function (svg, focal) {
   const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[1,7],[7,8],[8,9],[9,10],[10,11],[11,4]];
   const radians = Math.PI / 180, near = 0.015;
   const link = svg.querySelector("a");
+  const label = svg.querySelector(".capricornus-label");
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, cls) => {
     const el = document.createElementNS(ns, tag);
@@ -63,10 +64,16 @@ window.createCapricornus = function (svg, focal) {
       return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), near];
     };
     let visible = false, d = "";
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    const bound = (x, y) => {
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    };
     for (const [i, j] of edges) {
       const a = view[i], b = view[j];
       if (a[2] < near && b[2] < near) continue;
       const [x1, y1] = project(clip(a, b)), [x2, y2] = project(clip(b, a));
+      bound(x1, y1); bound(x2, y2);
       d += `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
       // Only put the link in keyboard navigation when some part of it is visible.
       if (Math.max(x1, x2) >= 0 && Math.min(x1, x2) <= width &&
@@ -84,6 +91,23 @@ window.createCapricornus = function (svg, focal) {
       if (x >= 0 && x <= width && y >= 0 && y <= height) visible = true;
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
+    label.setAttribute("visibility", visible ? "visible" : "hidden");
+    if (visible) {
+      const margin = 12, gap = 15, textWidth = 158, textHeight = 32;
+      const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
+      let x, y;
+      if (right + gap + textWidth <= width - margin) {
+        x = right + gap; y = top + 10;
+      } else if (left - gap - textWidth >= margin) {
+        x = left - gap - textWidth; y = top + 10;
+      } else {
+        x = (clamp(left, margin, width - margin) + clamp(right, margin, width - margin) - textWidth) / 2;
+        y = bottom + gap + textHeight <= height - margin ? bottom + gap + 10 : top - gap - textHeight;
+      }
+      x = clamp(x, margin, width - textWidth - margin);
+      y = clamp(y, margin + 10, height - textHeight - margin);
+      label.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    }
   }
 
   new ResizeObserver(() => {
