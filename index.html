@@ -138,6 +138,7 @@ body.is-grid .stage .capricornus { display: none; }
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
 .orbits circle {
@@ -150,7 +151,7 @@ body.is-grid .stage .capricornus { display: none; }
 
 .clock-north {
   fill: var(--line);
-  font: 22px Georgia, serif;
+  font: 600 26px Georgia, serif;
   opacity: 0;
   pointer-events: none;
   transition: opacity 1.8s ease;
@@ -737,7 +738,7 @@ body.is-grid .grid-view .box-inner {
             <circle cx="300" cy="300" r="278" />
 
             <!-- 床の -Y は3D世界の -Z（北）。時計の12時と揃える。 -->
-            <text class="clock-north" x="300" y="16" text-anchor="middle" aria-hidden="true">N</text>
+            <text class="clock-north" x="300" y="5" text-anchor="middle" aria-hidden="true">N</text>
 
             <!-- 端末の時刻に連動する時計の針。
                  中心（太陽）は時計の中心だが、針は太陽の円の縁から外へ伸びる。
