@@ -34,10 +34,77 @@
     return { lo, la, distance, halfHeight, tilt, aspect };
   };
 
+  // The two sheets have independent courses and fold clocks.
+  const papers = [
+    { file: "sketch-2636.webp", bearing: -7, latitude: 31, direction: 1, phase: 0.05,
+      depth: 6.9, height: 7.4, aspect: 1.40625, period: 7.5, start: 0.85, bendTime: 3.45,
+      corner: 1, back: [225 / 255, 218 / 255, 201 / 255] },
+    { file: "sketch-2635.webp", bearing: 166, latitude: -12, direction: -1, phase: 2.91,
+      depth: 6.7, height: 7.0, aspect: 1.323529412, period: 9.2, start: 2.35, bendTime: 3.95,
+      corner: -1, back: [241 / 255, 231 / 255, 210 / 255] }
+  ];
+
+  const paperState = (paper, seconds) => {
+    const p = paper.phase;
+    const t = seconds * (paper.corner > 0 ? 1.17 : 1.31) * DEG;
+    const lo = paper.bearing * DEG + paper.direction * t + DEG *
+      (6 * (Math.sin(t + p) - Math.sin(p)) + 2 * (Math.sin(2 * t + p) - Math.sin(p)));
+    const la = (paper.latitude + 12 * (Math.sin(t + p) - Math.sin(p)) +
+      3 * (Math.sin(seconds * 0.16 + p) - Math.sin(p))) * DEG;
+    const distance = paper.depth * (1 + 0.18 * Math.sin(t + p + 1.5) + 0.09 * Math.sin(seconds * 0.19 + p));
+    return { paper, lo, la, distance, aspect: paper.aspect,
+      halfHeight: Math.tan(0.5 * paper.height * DEG) * paper.depth,
+      tilt: (12 * Math.sin(seconds * 0.24 + p) + 5 * Math.cos(t + p)) * DEG,
+      bendPitch: 0.17 * Math.sin(seconds * 0.31 + p),
+      bendYaw: 0.18 * Math.sin(seconds * 0.23 + p),
+      progress: (seconds % paper.period - paper.start) / paper.bendTime };
+  };
+
+  function ease(lo, hi, v) {
+    const q = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+    return q * q * (3 - 2 * q);
+  }
+
+  const PAPER_COLS = 25, PAPER_ROWS = 19;
+  const paperIndices = new Uint16Array((PAPER_COLS - 1) * (PAPER_ROWS - 1) * 6);
+  for (let row = 0, out = 0; row < PAPER_ROWS - 1; row++) {
+    for (let col = 0; col < PAPER_COLS - 1; col++) {
+      const a = row * PAPER_COLS + col, b = a + 1, c = a + PAPER_COLS, d = c + 1;
+      paperIndices[out++] = a; paperIndices[out++] = c; paperIndices[out++] = b;
+      paperIndices[out++] = b; paperIndices[out++] = c; paperIndices[out++] = d;
+    }
+  }
+
+  // The bend follows the last GIF: move the fold inward, then continue to a
+  // full turn with the diagonal corner last. Integrate the tangent to preserve
+  // paper length, including when the reverse side passes in front.
+  function paperProfile(progress, extent, curve, along, depth) {
+    const first = Math.min(progress, 0.55);
+    const travel = ease(0.025, 0.52, first) * (1 - ease(0.65, 0.995, first));
+    const flex = ease(0.018, 0.40, first) * (1 - ease(0.56, 0.985, first));
+    const start = 1 - (0.075 + 0.855 * travel);
+    const width = 0.25 + 0.21 * travel;
+    let oldX = 0, oldZ = 0;
+    const n = curve.length - 1, halfStep = extent / (2 * n);
+    for (let i = 0; i <= n; i++) {
+      const q = i / n;
+      const initial = 3.01 * flex * ease(start, start + width, q);
+      const finish = ease(0.53 + 0.125 * (1 - q), 0.86 + 0.131 * (1 - q), progress);
+      const phi = initial + (2 * Math.PI - initial) * finish;
+      const dx = Math.cos(phi) - 1, dz = -Math.sin(phi);
+      curve[i] = phi;
+      along[i] = i ? along[i - 1] + (dx + oldX) * halfStep : 0;
+      depth[i] = i ? depth[i - 1] + (dz + oldZ) * halfStep : 0;
+      oldX = dx; oldZ = dz;
+    }
+  }
+
   window.createSolarPanorama = function (canvas, perspective) {
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false });
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: true });
     const inactive = { setView() {}, setActive() {} };
     if (!gl) return inactive;
+
+    let paperFace, backColor;
 
     function setup() {
       const shader = (type, source) => {
@@ -51,29 +118,48 @@
       gl.attachShader(program, shader(gl.VERTEX_SHADER, `
         attribute vec4 aClip;
         attribute vec2 aUV;
+        attribute float aShade;
         varying vec2 vUV;
+        varying float vShade;
         void main() {
           vUV = aUV;
+          vShade = aShade;
           gl_Position = aClip;
         }`));
       gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
         precision mediump float;
         varying vec2 vUV;
+        varying float vShade;
         uniform sampler2D uSprite;
+        uniform bool uPaper;
+        uniform vec3 uBack;
         void main() {
-          gl_FragColor = texture2D(uSprite, vUV);
+          vec4 color = texture2D(uSprite, vUV);
+          if (uPaper) {
+            if (color.a < 0.12) discard;
+            color.rgb = (gl_FrontFacing ? color.rgb : uBack * color.a) * vShade;
+          }
+          gl_FragColor = color;
         }`));
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
       gl.useProgram(program);
       const clip = gl.getAttribLocation(program, "aClip");
       const uv = gl.getAttribLocation(program, "aUV");
+      const shade = gl.getAttribLocation(program, "aShade");
+      paperFace = gl.getUniformLocation(program, "uPaper");
+      backColor = gl.getUniformLocation(program, "uBack");
+      gl.uniform1i(paperFace, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, 4 * 6 * 4, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, paperVertices.byteLength, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, paperIndices, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(clip);
       gl.enableVertexAttribArray(uv);
-      gl.vertexAttribPointer(clip, 4, gl.FLOAT, false, 24, 0);
-      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 24, 16);
+      gl.vertexAttribPointer(clip, 4, gl.FLOAT, false, 28, 0);
+      gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 28, 16);
+      gl.enableVertexAttribArray(shade);
+      gl.vertexAttribPointer(shade, 1, gl.FLOAT, false, 28, 24);
       gl.uniform1i(gl.getUniformLocation(program, "uSprite"), 0);
       gl.clearColor(1, 1, 1, 1);
       gl.enable(gl.BLEND);
@@ -83,7 +169,11 @@
 
     const sprites = motion.map(config => ({ config, image: new Image(), texture: null }));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const quad = new Float32Array(24);
+    const sheets = papers.map(paper => ({ paper, image: new Image(), texture: null }));
+    const objects = [...sprites, ...sheets];
+    const quad = new Float32Array(28);
+    const paperVertices = new Float32Array(PAPER_ROWS * PAPER_COLS * 7);
+    const curve = new Float64Array(193), along = new Float64Array(193), depth = new Float64Array(193);
     const corners = [[-1, 1], [-1, -1], [1, 1], [1, -1]];
     let active = false, frame = 0, since = null, elapsed = 0;
     let pitch = 0, yaw = 0, dirty = true, lastDraw = -Infinity;
@@ -109,6 +199,59 @@
       schedule();
     }
 
+    function drawPaper(a, ca, sa, cl, sl, cr, sr, cp, sp, cy, sy, sx, syScreen) {
+      const h = a.halfHeight, hw = h * a.aspect, d = Math.SQRT1_2 * a.paper.corner;
+      const extent = 2 * Math.SQRT1_2 * (hw + h);
+      paperProfile(a.progress, extent, curve, along, depth);
+      const interp = (arr, q) => {
+        const pos = Math.max(0, Math.min(arr.length - 1, q * (arr.length - 1)));
+        const i = Math.min(arr.length - 2, Math.floor(pos));
+        return arr[i] + (arr[i + 1] - arr[i]) * (pos - i);
+      };
+      const anchor = 0.48 * ease(0.54, 0.77, a.progress);
+      const anchorX = interp(along, anchor), anchorZ = interp(depth, anchor);
+      const pitchC = Math.cos(a.bendPitch), pitchS = Math.sin(a.bendPitch);
+      const yawC = Math.cos(a.bendYaw), yawS = Math.sin(a.bendYaw);
+      for (let j = 0, k = 0; j < PAPER_ROWS; j++) {
+        const v = j / (PAPER_ROWS - 1), y0 = (2 * v - 1) * h;
+        for (let i = 0; i < PAPER_COLS; i++, k += 7) {
+          const u = i / (PAPER_COLS - 1), x0 = (2 * u - 1) * hw;
+          const q = 0.5 + d * (x0 - y0) / extent;
+          const phi = interp(curve, q);
+          const shift = interp(along, q) - anchorX;
+          const x = x0 + d * shift, y = y0 - d * shift, z = interp(depth, q) - anchorZ;
+          const localY = y * pitchC - z * pitchS, zPitch = y * pitchS + z * pitchC;
+          const localX = x * yawC + zPitch * yawS;
+          const distance = a.distance - x * yawS + zPitch * yawC;
+          const horizontal = localX * cr + localY * sr;
+          const vertical = localX * sr - localY * cr;
+          const xW = distance * cl * sa + horizontal * ca - vertical * sl * sa;
+          const yW = -distance * sl - vertical * cl;
+          const zW = -distance * cl * ca + horizontal * sa + vertical * sl * ca;
+          const z1 = -sy * xW + cy * zW;
+          const w = -(sp * yW + cp * z1);
+          paperVertices[k] = sx * (cy * xW + sy * zW);
+          paperVertices[k + 1] = syScreen * (cp * yW - sp * z1);
+          paperVertices[k + 2] = w - 0.02;
+          paperVertices[k + 3] = w;
+          paperVertices[k + 4] = u;
+          paperVertices[k + 5] = v;
+          paperVertices[k + 6] = 1 - 0.12 * (1 - Math.cos(phi)) - 0.15 * Math.sin(phi) ** 2;
+        }
+      }
+      gl.bindTexture(gl.TEXTURE_2D, a.texture);
+      gl.uniform1i(paperFace, 1);
+      gl.uniform3fv(backColor, a.paper.back);
+      gl.enable(gl.DEPTH_TEST);
+      // Self-occlude folds, while the scene's existing far-to-near ordering
+      // still determines how a paper overlaps other background objects.
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, paperVertices);
+      gl.drawElements(gl.TRIANGLES, paperIndices.length, gl.UNSIGNED_SHORT, 0);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniform1i(paperFace, 0);
+    }
+
     function draw(t) {
       frame = 0;
       if (!active || document.hidden || gl.isContextLost()) return;
@@ -117,7 +260,7 @@
         return;
       }
       const width = canvas.clientWidth, height = canvas.clientHeight;
-      if (!width || !height || !sprites.some(sprite => sprite.texture)) return;
+      if (!width || !height || !objects.some(sprite => sprite.texture)) return;
       const scale = Math.min(window.devicePixelRatio || 1, 2240 / Math.max(width, height));
       const bw = Math.max(1, Math.round(width * scale)), bh = Math.max(1, Math.round(height * scale));
       if (canvas.width !== bw) canvas.width = bw;
@@ -128,14 +271,19 @@
       const seconds = reduced.matches ? 0 : (elapsed + (since === null ? 0 : t - since)) / 1000;
       const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
       const sx = 2 * perspective / width, syScreen = -2 * perspective / height;
-      const sorted = sprites.filter(sprite => sprite.texture)
-        .map(sprite => ({ texture: sprite.texture, ...state(sprite.config, seconds) }))
+      const sorted = objects.filter(sprite => sprite.texture)
+        .map(sprite => ({ texture: sprite.texture,
+          ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) }))
         .sort((a, b) => b.distance - a.distance);
 
       // Match the CSS world's order: apply yaw and then pitch.
       for (const a of sorted) {
         const ca = Math.cos(a.lo), sa = Math.sin(a.lo), cl = Math.cos(a.la), sl = Math.sin(a.la);
         const cr = Math.cos(a.tilt), sr = Math.sin(a.tilt);
+        if (a.paper) {
+          drawPaper(a, ca, sa, cl, sl, cr, sr, cp, sp, cy, sy, sx, syScreen);
+          continue;
+        }
         for (let i = 0; i < 4; i++) {
           const [u, v] = corners[i];
           const horizontal = a.halfHeight * (u * a.aspect * cr - v * sr);
@@ -145,13 +293,14 @@
           const z = -a.distance * cl * ca + horizontal * sa + vertical * sl * ca;
           const z1 = -sy * x + cy * z;
           const w = -(sp * y + cp * z1);
-          const k = i * 6;
+          const k = i * 7;
           quad[k] = sx * (cy * x + sy * z);
           quad[k + 1] = syScreen * (cp * y - sp * z1);
           quad[k + 2] = w - 0.02;
           quad[k + 3] = w;
           quad[k + 4] = (u + 1) / 2;
           quad[k + 5] = (1 - v) / 2;
+          quad[k + 6] = 1;
         }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, quad);
         gl.bindTexture(gl.TEXTURE_2D, a.texture);
@@ -179,9 +328,9 @@
     }
 
     try { setup(); } catch { return inactive; }
-    for (const sprite of sprites) {
+    for (const sprite of objects) {
       sprite.image.onload = () => upload(sprite);
-      sprite.image.src = "media/drift/" + sprite.config[0];
+      sprite.image.src = "media/drift/" + (sprite.paper ? sprite.paper.file : sprite.config[0]);
     }
     window.addEventListener("resize", () => { dirty = true; schedule(); });
     document.addEventListener("visibilitychange", sync);
@@ -194,7 +343,7 @@
     });
     canvas.addEventListener("webglcontextrestored", () => {
       try { setup(); } catch { return; }
-      for (const sprite of sprites) {
+      for (const sprite of objects) {
         sprite.texture = null;
         upload(sprite);
       }
