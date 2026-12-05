@@ -1504,7 +1504,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   /* ===== ドーム配置 =====
-     フィボナッチ配置で頭上の半球に均等にばらまく。
+     黄金角で一周に分散し、目線の上下にもカードをばらまく。
      BOXを増減しても layout() が自動で並び直す。 */
   var GOLDEN_ANGLE = 137.508;
   var firstBoxElev = 25; // 最初のBOXの仰角。layout() が実際の値で更新する
@@ -1513,9 +1513,10 @@ document.addEventListener("DOMContentLoaded", function () {
     var boxes = world.querySelectorAll(".box");
     var n = boxes.length;
     for (var i = 0; i < n; i++) {
-      var t = (i + 0.5) / n;
-      var sinE = 0.30 + t * 0.60;
-      var elev = Math.asin(sinE) * 180 / Math.PI;
+      // Keep the opening card near eye level, with the next cards still
+      // separated in azimuth. Lower cards stop well above the clock floor.
+      var elevationSlot = (i + Math.floor(n / 2)) % n;
+      var elev = n === 1 ? 14 : -23 + 67 * elevationSlot / (n - 1);
       var azim = i * GOLDEN_ANGLE;
       if (i === 0) firstBoxElev = elev;
       boxes[i].style.transform =
