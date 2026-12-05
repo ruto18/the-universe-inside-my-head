@@ -270,6 +270,20 @@ body.is-grid .stage .capricornus { display: none; }
   .stage.is-on .world .box-inner { animation: none; }
 }
 
+/* Keep the full portrait screenshot visible above the existing card caption. */
+.box-mobile-shot { background-color: #eae4d8; }
+.box-mobile-shot[href$="/socrates-mirror/"] { background-color: #29231e; }
+.box-screenshot {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  object-position: center;
+  pointer-events: none;
+}
+.box-mobile-shot .box-label { flex: 0 0 auto; }
+
 /* 下部のタイトル帯 */
 .box-label {
   background: rgba(255, 255, 255, 0.9);
@@ -821,7 +835,8 @@ body.is-grid .grid-view .box-inner {
         </a>
       </div>
       <div class="box">
-        <a class="box-inner" href="https://ruto18.github.io/ogura-hyakunin-isshu-jp/" target="_blank" rel="noopener" draggable="false" style="background-image:url('img/ogura-hyakunin-isshu.jpg')">
+        <a class="box-inner box-mobile-shot" href="https://ruto18.github.io/ogura-hyakunin-isshu-jp/" target="_blank" rel="noopener" draggable="false">
+          <img class="box-screenshot" src="img/ogura-hyakunin-isshu-jp-mobile.jpg" alt="" draggable="false" width="390" height="664">
           <span class="box-label">
             <h2>小倉百人一首</h2>
             <p>百首の和歌を現代語訳・語句解説つきで読めるサイト。クイズでも遊べます。</p>
@@ -829,7 +844,8 @@ body.is-grid .grid-view .box-inner {
         </a>
       </div>
       <div class="box">
-        <a class="box-inner" href="https://ruto18.github.io/socrates-mirror/" target="_blank" rel="noopener" draggable="false" style="background-image:url('img/socrates-mirror.jpg')">
+        <a class="box-inner box-mobile-shot" href="https://ruto18.github.io/socrates-mirror/" target="_blank" rel="noopener" draggable="false">
+          <img class="box-screenshot" src="img/socrates-mirror-mobile.jpg" alt="" draggable="false" width="390" height="664">
           <span class="box-label">
             <h2>ソクラテスの鏡</h2>
             <p>汝、自身を知れ。</p>
