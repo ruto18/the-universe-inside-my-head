@@ -51,7 +51,7 @@ window.createCapricornus = function (svg, focal) {
   });
 
   let points = fixedPoints;
-  let pitch = 0, yaw = 0, width = svg.clientWidth, height = svg.clientHeight;
+  let pitch = 0, yaw = 0, gyroBasis = null, width = svg.clientWidth, height = svg.clientHeight;
   function updateSky() {
     if (document.hidden) return;
     const zones = window.solarSkyTimeZones;
@@ -102,6 +102,8 @@ window.createCapricornus = function (svg, focal) {
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const view = points.map(([x, y, z]) => {
+      const m = gyroBasis;
+      if (m) return [m[0]*x + m[1]*y + m[2]*z, m[3]*x + m[4]*y + m[5]*z, -(m[6]*x + m[7]*y + m[8]*z)];
       const depth = -sy * x + cy * z;
       return [cy * x + sy * z, cp * y - sp * depth, -(sp * y + cp * depth)];
     });
@@ -156,7 +158,8 @@ window.createCapricornus = function (svg, focal) {
   updateSky();
   setInterval(updateSky, 5000);
   document.addEventListener("visibilitychange", updateSky);
-  return function setView(p, y) {
+  return function setView(p, y, basis) {
+    gyroBasis = basis;
     pitch = p * radians;
     yaw = y * radians;
     render();

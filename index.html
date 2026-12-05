@@ -158,7 +158,8 @@ body.is-grid .stage .capricornus { display: none; }
 }
 
 .stage.is-on .clock-north { opacity: 1; }
-body.is-grid .stage .clock-north { display: none; }
+body.is-grid .stage .clock-north,
+.stage.gyro-north-unavailable .clock-north { display: none; }
 
 .planet-wrap {
   position: absolute;
@@ -925,9 +926,9 @@ body.is-grid .grid-view .box-inner {
   <!-- スマホ用: 端末の動きで360°見渡すモードの切り替え（右下） -->
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
-<script src="drift.js?v=10"></script>
+<script src="drift.js?v=11"></script>
 <script src="sky-timezones.js?v=2"></script>
-<script src="capricornus.js?v=10"></script>
+<script src="capricornus.js?v=11"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var stage = document.getElementById("stage");
@@ -968,6 +969,7 @@ document.addEventListener("DOMContentLoaded", function () {
     animateView(firstBoxElev, 0, 2400, function () {
       stage.classList.add("is-live");
       markCardInteraction();
+      renderGyroView();
     });
   }
 
@@ -1390,8 +1392,9 @@ document.addEventListener("DOMContentLoaded", function () {
      デフォルトはオフ（360°に斜線）。タップで有効になり、
      端末の向き（deviceorientation）に合わせて視点が動く。 */
   var gyroActive = false;
-  var gyroPrevHeading = null;
-  var gyroYawTarget = 0;
+  var gyroView = null; // CSS world → camera, three orthonormal rows
+  var gyroRelativeOffset = null;
+  var gyroAngles = null;
   var gyroCompassOffset = null;
   var gyroLastAbsolute = -Infinity;
   var gyroNorthMode = null;
@@ -1415,11 +1418,51 @@ document.addEventListener("DOMContentLoaded", function () {
     if (gyroNorthMode === mode) return;
     gyroNorthMode = mode;
     gyroBtn.dataset.northMode = mode;
-    var name = mode === "north" ? "コンパス基準で360°を見渡す"
+    stage.classList.toggle("gyro-north-unavailable", mode === "relative");
+    var name = mode === "north" ? "北を基準に360°を見渡す"
       : mode === "magnetic" ? "磁北基準で360°を見渡す"
       : "端末の動きで見渡す（北を合わせるには端末を一度水平に）";
     gyroBtn.setAttribute("aria-label", name);
     gyroBtn.title = name;
+  }
+
+  function renderGyroView() {
+    if (!gyroActive || !gyroAngles || viewAnim) return;
+    var a = gyroAngles[0], b = gyroAngles[1], g = gyroAngles[2], absolute = gyroAngles[3];
+    var cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+    var correction;
+    if (absolute) correction = 0;
+    else if (gyroCompassOffset !== null) correction = gyroCompassOffset + (gyroDeclination || 0);
+    else {
+      // Only relative motion is available. Start near the current manual
+      // view but do not display the N marker as if north were known.
+      if (gyroRelativeOffset === null) {
+        var forwardE = -(sg * Math.cos(a) + cg * sb * Math.sin(a));
+        var forwardN = -(sg * Math.sin(a) - cg * sb * Math.cos(a));
+        var bearing = Math.hypot(forwardE, forwardN) > 0.25 ? Math.atan2(forwardE, forwardN) : -a;
+        gyroRelativeOffset = gyroDelta(yaw - bearing / GYRO_RAD);
+      }
+      correction = gyroRelativeOffset;
+    }
+    a -= correction * GYRO_RAD; // positive compass heading is clockwise
+    var ca = Math.cos(a), sa = Math.sin(a);
+    // W3C Z-X'-Y'' device basis, converted from ENU to (east, down, south).
+    var right = [ca * cg - sa * sb * sg, cb * sg, -sa * cg - ca * sb * sg];
+    var up = [-sa * cb, -sb, -ca * cb];
+    var back = [ca * sg + sa * sb * cg, -cb * cg, -sa * sg + ca * sb * cg];
+
+    // Natural device axes do not rotate with the layout in landscape.
+    var angle = screen.orientation && Number.isFinite(screen.orientation.angle)
+      ? screen.orientation.angle : (Number(window.orientation) || 0);
+    var cs = Math.cos(angle * GYRO_RAD), ss = Math.sin(angle * GYRO_RAD);
+    gyroView = [
+      cs * right[0] - ss * up[0], cs * right[1] - ss * up[1], cs * right[2] - ss * up[2],
+      -ss * right[0] - cs * up[0], -ss * right[1] - cs * up[1], -ss * right[2] - cs * up[2],
+      back[0], back[1], back[2]
+    ];
+    setGyroNorthMode(absolute ? "north" : gyroCompassOffset === null ? "relative"
+      : gyroDeclination === null ? "magnetic" : "north");
+    updateView();
   }
 
   function onDeviceOrientation(e) {
@@ -1431,53 +1474,24 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!absolute && t - gyroLastAbsolute < 800) return;
     var a = e.alpha * GYRO_RAD, b = e.beta * GYRO_RAD, g = e.gamma * GYRO_RAD;
 
-    // Back of the device: east, north and up (Z-X'-Y'' rotation).
-    var vE = -(Math.sin(g) * Math.cos(a) + Math.cos(g) * Math.sin(b) * Math.sin(a));
-    var vN = -(Math.sin(g) * Math.sin(a) - Math.cos(g) * Math.sin(b) * Math.cos(a));
-    var vU = -(Math.cos(b) * Math.cos(g));
-    var pitchTarget = Math.asin(Math.max(-1, Math.min(1, vU))) / GYRO_RAD;
-
-    // Safari exposes the magnetic heading of the top edge. Calibrate the
-    // entire orientation frame when that edge has a usable horizontal
-    // projection, then retain the offset while the device is upright.
+    // Safari's compass is magnetic. Learn its offset with the phone
+    // face-up and near horizontal, not while the user tilts it to look.
     if (!absolute && Number.isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0 &&
         Number.isFinite(e.webkitCompassAccuracy) && e.webkitCompassAccuracy >= 0 &&
-        e.webkitCompassAccuracy <= 45 && Math.cos(b) > 0.45) {
-      var topHeading = Math.atan2(-Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b)) / GYRO_RAD;
-      var measuredOffset = gyroDelta(e.webkitCompassHeading - topHeading);
+        e.webkitCompassAccuracy <= 45 && Math.cos(b) * Math.cos(g) > 0.93) {
+      var measuredOffset = gyroDelta(e.webkitCompassHeading + e.alpha);
       if (gyroCompassOffset === null) gyroCompassOffset = measuredOffset;
       else gyroCompassOffset += gyroDelta(measuredOffset - gyroCompassOffset) * 0.12;
     }
-
-    var mode = absolute ? "north" : gyroCompassOffset === null ? "relative"
-      : gyroDeclination === null ? "magnetic" : "north";
-    if (mode === "relative" && gyroNorthMode !== "relative") {
-      gyroPrevHeading = null;
-      gyroYawTarget = yaw;
-    }
-    setGyroNorthMode(mode);
-    if (Math.hypot(vE, vN) > 0.12) {
-      var heading = Math.atan2(vE, vN) / GYRO_RAD;
-      if (absolute || gyroCompassOffset !== null) {
-        // Standard Earth-frame events already have a north reference.
-        if (!absolute) heading += gyroCompassOffset + (gyroDeclination || 0);
-        gyroYawTarget = yaw + gyroDelta(heading - yaw);
-      } else if (gyroPrevHeading !== null) {
-        gyroYawTarget += gyroDelta(heading - gyroPrevHeading);
-      }
-      gyroPrevHeading = heading;
-    }
-
-    pitch += (pitchTarget - pitch) * 0.25;
-    yaw += (gyroYawTarget - yaw) * 0.25;
-    updateView();
+    gyroAngles = [a, b, g, absolute];
+    renderGyroView();
   }
 
   function enableGyro() {
     function start() {
       if (gyroActive || !stage.classList.contains("is-on") || isGrid) return;
-      gyroPrevHeading = null;
-      gyroYawTarget = yaw;
+      gyroRelativeOffset = null;
+      gyroAngles = null;
       gyroCompassOffset = null;
       gyroLastAbsolute = -Infinity;
       gyroDeclination = estimateDeclination();
@@ -1500,6 +1514,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function disableGyro() {
     gyroActive = false;
+    if (gyroView) {
+      var r = gyroView;
+      var az = Math.hypot(r[6], r[8]) > 0.02
+        ? Math.atan2(-r[6], r[8]) : Math.atan2(-r[3], r[5]);
+      yaw += gyroDelta(az / GYRO_RAD - yaw);
+      pitch = Math.asin(Math.max(-1, Math.min(1, r[7]))) / GYRO_RAD;
+      gyroView = null;
+      updateView();
+    }
+    gyroAngles = null;
+    stage.classList.remove("gyro-north-unavailable");
     window.removeEventListener("deviceorientationabsolute", onDeviceOrientation);
     window.removeEventListener("deviceorientation", onDeviceOrientation);
     gyroBtn.classList.remove("is-tracking");
@@ -1509,6 +1534,11 @@ document.addEventListener("DOMContentLoaded", function () {
     delete gyroBtn.dataset.northMode;
     gyroNorthMode = null;
   }
+
+  if (screen.orientation && typeof screen.orientation.addEventListener === "function") {
+    screen.orientation.addEventListener("change", renderGyroView);
+  }
+  window.addEventListener("orientationchange", renderGyroView);
 
   gyroBtn.addEventListener("click", function () {
     if (gyroActive) {
@@ -1553,8 +1583,15 @@ document.addEventListener("DOMContentLoaded", function () {
   var pitch = -90;  // 上下 -90(足元)〜+90(真上)。ページを開いた時は足元を見ている
 
   function updateView() {
-    panorama.setView(pitch, yaw);
-    setConstellationView(pitch, yaw);
+    panorama.setView(pitch, yaw, gyroView);
+    setConstellationView(pitch, yaw, gyroView);
+    if (gyroView) {
+      var m = gyroView;
+      world.style.transform = "translateZ(" + PERSPECTIVE + "px) matrix3d(" +
+        [m[0],m[3],m[6],0,m[1],m[4],m[7],0,m[2],m[5],m[8],0,0,0,0,1]
+          .map(function (x) { return x.toFixed(12); }).join(",") + ")";
+      return;
+    }
     world.style.transform =
       "translateZ(" + PERSPECTIVE + "px)" +
       " rotateX(" + pitch + "deg)" +

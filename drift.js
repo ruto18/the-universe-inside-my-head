@@ -215,7 +215,7 @@
     const curve = new Float64Array(193), along = new Float64Array(193), depth = new Float64Array(193);
     const corners = [[-1, 1], [-1, -1], [1, 1], [1, -1]];
     let active = false, frame = 0, since = null, elapsed = 0;
-    let pitch = 0, yaw = 0, dirty = true, lastDraw = -Infinity;
+    let pitch = 0, yaw = 0, gyroBasis = null, dirty = true, lastDraw = -Infinity;
 
     function schedule() {
       if (!frame && active && !document.hidden && !gl.isContextLost()) {
@@ -238,7 +238,7 @@
       schedule();
     }
 
-    function drawPaper(a, ca, sa, cl, sl, cr, sr, cp, sp, cy, sy, sx, syScreen) {
+    function drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen) {
       const h = a.halfHeight, hw = h * a.aspect, d = Math.SQRT1_2 * a.paper.corner;
       const extent = 2 * Math.SQRT1_2 * (hw + h);
       paperProfile(a.progress, extent, curve, along, depth);
@@ -267,10 +267,9 @@
           const xW = distance * cl * sa + horizontal * ca - vertical * sl * sa;
           const yW = -distance * sl - vertical * cl;
           const zW = -distance * cl * ca + horizontal * sa + vertical * sl * ca;
-          const z1 = -sy * xW + cy * zW;
-          const w = -(sp * yW + cp * z1);
-          paperVertices[k] = sx * (cy * xW + sy * zW);
-          paperVertices[k + 1] = syScreen * (cp * yW - sp * z1);
+          const w = -(m[6]*xW + m[7]*yW + m[8]*zW);
+          paperVertices[k] = sx * (m[0]*xW + m[1]*yW + m[2]*zW);
+          paperVertices[k + 1] = syScreen * (m[3]*xW + m[4]*yW + m[5]*zW);
           paperVertices[k + 2] = w - 0.02;
           paperVertices[k + 3] = w;
           paperVertices[k + 4] = u;
@@ -309,18 +308,19 @@
 
       const seconds = reduced.matches ? 0 : (elapsed + (since === null ? 0 : t - since)) / 1000;
       const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const m = gyroBasis || [cy,0,sy,sp*sy,cp,-sp*cy,-cp*sy,sp,cp*cy];
       const sx = 2 * perspective / width, syScreen = -2 * perspective / height;
       const sorted = objects.filter(sprite => sprite.texture)
         .map(sprite => ({ texture: sprite.texture,
           ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) }))
         .sort((a, b) => b.distance - a.distance);
 
-      // Match the CSS world's order: apply yaw and then pitch.
+      // Use the same camera basis as the CSS world and the constellation.
       for (const a of sorted) {
         const ca = Math.cos(a.lo), sa = Math.sin(a.lo), cl = Math.cos(a.la), sl = Math.sin(a.la);
         const cr = Math.cos(a.tilt), sr = Math.sin(a.tilt);
         if (a.paper) {
-          drawPaper(a, ca, sa, cl, sl, cr, sr, cp, sp, cy, sy, sx, syScreen);
+          drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen);
           continue;
         }
         for (let i = 0; i < 4; i++) {
@@ -330,11 +330,10 @@
           const x = a.distance * cl * sa + horizontal * ca - vertical * sl * sa;
           const y = -a.distance * sl - vertical * cl;
           const z = -a.distance * cl * ca + horizontal * sa + vertical * sl * ca;
-          const z1 = -sy * x + cy * z;
-          const w = -(sp * y + cp * z1);
+          const w = -(m[6]*x + m[7]*y + m[8]*z);
           const k = i * 7;
-          quad[k] = sx * (cy * x + sy * z);
-          quad[k + 1] = syScreen * (cp * y - sp * z1);
+          quad[k] = sx * (m[0]*x + m[1]*y + m[2]*z);
+          quad[k + 1] = syScreen * (m[3]*x + m[4]*y + m[5]*z);
           quad[k + 2] = w - 0.02;
           quad[k + 3] = w;
           quad[k + 4] = (u + 1) / 2;
@@ -390,7 +389,8 @@
     });
 
     return {
-      setView(p, y) {
+      setView(p, y, basis) {
+        gyroBasis = basis;
         pitch = p * DEG;
         yaw = (y % 360) * DEG;
         dirty = true;
