@@ -35,80 +35,16 @@ window.createCapricornus = function (svg, focal) {
   const planeScale = drawingScale / 900;
   const anchorPitch = -17.23271095 * radians;
   const anchorYaw = 43.51341918 * radians;
-  const horizon = svg.querySelector(".capricornus-horizon");
-  const horizonText = horizon.querySelector("text");
-  const actionText = "Use my location";
-  let observer = null, timer = null, watcher = null, locating = false;
-  let horizontal = null;
-  function horizonAngles(latitude, longitude, now) {
-    // USNO approximate sidereal time: UTC approximates UT1 here.
-    // https://aa.usno.navy.mil/faq/GAST and https://aa.usno.navy.mil/faq/alt_az
-    const days = now / 86400000 - 10957.5;
-    const sidereal = ((18.697374558 + 24.06570982441908 * days) % 24) * 15;
-    // First-order precession from J2000, enough for a 0.1° sky readout.
-    const ra0 = (360 - anchorYaw / radians) * radians;
-    const years = days / 365.25;
-    const ra = ra0 + years * (46.124 + 20.043 * Math.sin(ra0) * Math.tan(anchorPitch)) * radians / 3600;
-    const dec = anchorPitch + years * 20.043 * Math.cos(ra0) * radians / 3600;
-    const hour = (sidereal + longitude) * radians - ra;
-    const lat = latitude * radians;
-    const east = -Math.cos(dec) * Math.sin(hour);
-    const north = Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(hour);
-    const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(hour);
-    const alt = Math.atan2(up, Math.hypot(east, north)) / radians;
-    const az = (Math.atan2(east, north) / radians + 360) % 360;
-    return { alt, az };
-  }
-  function updateHorizon() {
-    if (!observer || document.hidden) return;
-    const { alt, az } = horizonAngles(observer.latitude, observer.longitude, Date.now());
-    horizontal = { pitch: alt * radians, yaw: az * radians };
-    render();
-    const signedAlt = `${alt < 0 ? "−" : "+"}${Math.abs(alt).toFixed(1)}`;
-    horizonText.textContent = `Alt ${signedAlt}° · Az ${((Math.round(az * 10) % 3600) / 10).toFixed(1)}°`;
-  }
-  function toggleHorizon() {
-    if (locating) return;
-    if (observer) {
-      navigator.geolocation.clearWatch(watcher); watcher = null;
-      observer = null; clearInterval(timer); timer = null;
-      horizontal = null;
-      render();
-      horizon.setAttribute("aria-pressed", "false");
-      horizonText.textContent = actionText;
-      return;
-    }
-    if (!navigator.geolocation) { horizonText.textContent = "Use my location"; return; }
-    locating = true;
-    horizonText.textContent = "Locating…";
-    // Location never leaves this page, is not stored, and is only requested on activation.
-    watcher = navigator.geolocation.watchPosition(({ coords }) => {
-      locating = false;
-      observer = { latitude: coords.latitude, longitude: coords.longitude };
-      horizon.setAttribute("aria-pressed", "true");
-      updateHorizon();
-      if (timer === null) timer = setInterval(updateHorizon, 10000);
-    }, (error) => {
-      locating = false;
-      if (observer && error.code !== 1) return;
-      if (watcher !== null) navigator.geolocation.clearWatch(watcher);
-      watcher = null; observer = null; horizontal = null;
-      clearInterval(timer); timer = null;
-      horizon.setAttribute("aria-pressed", "false");
-      horizonText.textContent = error.code === 1 ? "Enable location in browser" : actionText;
-      render();
-    }, { timeout: 10000, maximumAge: 0 });
-  }
-  horizon.addEventListener("click", toggleHorizon);
-  horizon.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) toggleHorizon(); }
-  });
-  document.addEventListener("visibilitychange", updateHorizon);
-
+  const pC = Math.cos(anchorPitch), pS = Math.sin(anchorPitch);
+  const yC = Math.cos(anchorYaw), yS = Math.sin(anchorYaw);
   const points = stars.map(([x, y, r]) => {
     const el = make("circle", "capricornus-dot");
     el.setAttribute("r", (r * drawingScale).toFixed(3));
-    return [(x - 595.8) * planeScale, (y - 619.2) * planeScale, el];
+    // Inverse of the site's yaw/pitch camera transform. Theta stays
+    // anchored at its celestial direction while the trace keeps its shape.
+    const u = (x - 595.8) * planeScale, v = (y - 619.2) * planeScale;
+    const h = pC * v - pS, z = -pS * v - pC;
+    return [yC * u - yS * z, h, yS * u + yC * z, el];
   });
 
   let pitch = 0, yaw = 0, width = svg.clientWidth, height = svg.clientHeight;
@@ -116,14 +52,7 @@ window.createCapricornus = function (svg, focal) {
     if (!width || !height) return;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
-    // In local-sky mode yaw 0 is north and yaw +90° east. Without
-    // permission, keep the original fixed ICRS reference as a fallback.
-    const p = horizontal ? horizontal.pitch : anchorPitch;
-    const a = horizontal ? horizontal.yaw : anchorYaw;
-    const pC = Math.cos(p), pS = Math.sin(p), yC = Math.cos(a), yS = Math.sin(a);
-    const view = points.map(([u, v]) => {
-      const y = pC * v - pS, z0 = -pS * v - pC;
-      const x = yC * u - yS * z0, z = yS * u + yC * z0;
+    const view = points.map(([x, y, z]) => {
       const depth = -sy * x + cy * z;
       return [cy * x + sy * z, cp * y - sp * depth, -(sp * y + cp * depth)];
     });
@@ -134,16 +63,10 @@ window.createCapricornus = function (svg, focal) {
       return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), near];
     };
     let visible = false, d = "";
-    let left = Infinity, right = -Infinity, bottom = -Infinity;
-    const bound = (x, y) => {
-      left = Math.min(left, x); right = Math.max(right, x);
-      bottom = Math.max(bottom, y);
-    };
     for (const [i, j] of edges) {
       const a = view[i], b = view[j];
       if (a[2] < near && b[2] < near) continue;
       const [x1, y1] = project(clip(a, b)), [x2, y2] = project(clip(b, a));
-      bound(x1, y1); bound(x2, y2);
       d += `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
       // Only put the link in keyboard navigation when some part of it is visible.
       if (Math.max(x1, x2) >= 0 && Math.min(x1, x2) <= width &&
@@ -152,7 +75,7 @@ window.createCapricornus = function (svg, focal) {
     ink.setAttribute("d", d);
     hit.setAttribute("d", d);
     points.forEach((point, i) => {
-      const el = point[2], v = view[i];
+      const el = point[3], v = view[i];
       if (v[2] < near) { el.setAttribute("visibility", "hidden"); return; }
       const [x, y] = project(v);
       el.removeAttribute("visibility");
@@ -161,18 +84,6 @@ window.createCapricornus = function (svg, focal) {
       if (x >= 0 && x <= width && y >= 0 && y <= height) visible = true;
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
-    const margin = 12, halfWidth = 81;
-    const baseline = bottom + 23;
-    // Stay under the figure; don't move the label to the side or overlap it
-    // when the bottom of the figure is at the edge of the viewport.
-    const showHorizon = visible && baseline + 12 <= height &&
-      baseline >= margin && width >= halfWidth * 2 + margin * 2;
-    horizon.setAttribute("visibility", showHorizon ? "visible" : "hidden");
-    horizon.setAttribute("tabindex", showHorizon ? "0" : "-1");
-    if (showHorizon) {
-      const x = Math.max(margin + halfWidth, Math.min((left + right) / 2, width - margin - halfWidth));
-      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${baseline.toFixed(2)})`);
-    }
   }
 
   new ResizeObserver(() => {
