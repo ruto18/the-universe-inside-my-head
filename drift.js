@@ -17,7 +17,8 @@
   ["owl-ink.webp",-147,-66.17,21,5.5,1.51,1,15,0.603651987],
   ["elephant-ink.webp",56,65.15,13,6.2,4.22,-1,23,1.804075235],
   ["neko-ink.webp",-87,-67.97,12,6.0,5.42,1,18,2.060070671],
-  ["chameleon-ink.webp",115,-65.22,7.2,5.6,0.58,1,10,3.813186813]
+  ["chameleon-ink.webp",115,-65.22,7.2,5.6,0.58,1,10,3.813186813],
+  ["red-hat-character.webp",-34,76.08,20,5.8,1.3,-1,17,0.6666666666666666]
   ];
 
   const state = ([, bearing, latitude, height, depth, phase, direction, inclination, aspect], seconds) => {
