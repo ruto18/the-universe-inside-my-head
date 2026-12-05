@@ -887,7 +887,7 @@ body.is-grid .grid-view .box-inner {
   <button id="gyroBtn" class="gyro-btn" type="button" aria-label="端末の動きで見渡す" aria-pressed="false">360°</button>
 
 <script src="drift.js?v=10"></script>
-<script src="sky-timezones.js?v=1"></script>
+<script src="sky-timezones.js?v=2"></script>
 <script src="capricornus.js?v=10"></script>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
@@ -1351,59 +1351,107 @@ document.addEventListener("DOMContentLoaded", function () {
      デフォルトはオフ（360°に斜線）。タップで有効になり、
      端末の向き（deviceorientation）に合わせて視点が動く。 */
   var gyroActive = false;
-  var gyroPrevHeading = null; // 前回の方位。有効化時の視点から続きで回すための基準
+  var gyroPrevHeading = null;
   var gyroYawTarget = 0;
+  var gyroCompassOffset = null;
+  var gyroLastAbsolute = -Infinity;
+  var gyroNorthMode = null;
+  var gyroDeclination = null;
+  var GYRO_RAD = Math.PI / 180;
 
-  /* alpha/beta/gammaをそのまま使うと、端末を垂直に立てた姿勢で
-     ジンバルロックが起きてalphaが暴れる。回転行列から
-     「画面越しに見ている方向ベクトル」を求めれば垂直姿勢でも安定する */
+  function gyroDelta(angle) {
+    return ((angle + 180) % 360 + 360) % 360 - 180;
+  }
+
+  function estimateDeclination() {
+    var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    var zones = window.solarSkyTimeZones;
+    var point = zones && Object.hasOwn(zones, zone) ? zones[zone] : null;
+    var years = (Date.now() - Date.UTC(2025, 0, 1)) / (365.25 * 86400000);
+    return point && point.length >= 4 && years >= 0 && years < 5
+      ? point[2] + years * point[3] : null;
+  }
+
+  function setGyroNorthMode(mode) {
+    if (gyroNorthMode === mode) return;
+    gyroNorthMode = mode;
+    gyroBtn.dataset.northMode = mode;
+    var name = mode === "north" ? "コンパス基準で360°を見渡す"
+      : mode === "magnetic" ? "磁北基準で360°を見渡す"
+      : "端末の動きで見渡す（北を合わせるには端末を一度水平に）";
+    gyroBtn.setAttribute("aria-label", name);
+    gyroBtn.title = name;
+  }
+
   function onDeviceOrientation(e) {
-    if (!gyroActive || e.beta === null || e.gamma === null) return;
-    var a = (e.alpha || 0) * Math.PI / 180;
-    var b = e.beta * Math.PI / 180;
-    var g = e.gamma * Math.PI / 180;
+    if (!gyroActive || !Number.isFinite(e.alpha) ||
+        !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
+    var absolute = e.absolute === true || e.type === "deviceorientationabsolute";
+    var t = performance.now();
+    if (absolute) gyroLastAbsolute = t;
+    if (!absolute && t - gyroLastAbsolute < 800) return;
+    var a = e.alpha * GYRO_RAD, b = e.beta * GYRO_RAD, g = e.gamma * GYRO_RAD;
 
-    // 端末の背面が向く方向（東・北・上 成分）
+    // Back of the device: east, north and up (Z-X'-Y'' rotation).
     var vE = -(Math.sin(g) * Math.cos(a) + Math.cos(g) * Math.sin(b) * Math.sin(a));
     var vN = -(Math.sin(g) * Math.sin(a) - Math.cos(g) * Math.sin(b) * Math.cos(a));
     var vU = -(Math.cos(b) * Math.cos(g));
+    var pitchTarget = Math.asin(Math.max(-1, Math.min(1, vU))) / GYRO_RAD;
 
-    // 上下: ベクトルの仰角そのまま
-    var pitchTarget = Math.asin(Math.max(-1, Math.min(1, vU))) * 180 / Math.PI;
-
-    // 左右: 方位角。真上/真下付近では方位が不定になるので直前の値を保持
-    var horiz = Math.sqrt(vE * vE + vN * vN);
-    if (horiz > 0.12) {
-      var heading = Math.atan2(vE, vN) * 180 / Math.PI;
-      if (gyroPrevHeading === null) {
-        gyroPrevHeading = heading;
-        gyroYawTarget = yaw; // いまの視点から続きで回す
-      } else {
-        var d = heading - gyroPrevHeading;
-        if (d > 180) d -= 360; else if (d < -180) d += 360;
-        gyroPrevHeading = heading;
-        gyroYawTarget += d;
-      }
+    // Safari exposes the magnetic heading of the top edge. Calibrate the
+    // entire orientation frame when that edge has a usable horizontal
+    // projection, then retain the offset while the device is upright.
+    if (!absolute && Number.isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0 &&
+        Number.isFinite(e.webkitCompassAccuracy) && e.webkitCompassAccuracy >= 0 &&
+        e.webkitCompassAccuracy <= 45 && Math.cos(b) > 0.45) {
+      var topHeading = Math.atan2(-Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b)) / GYRO_RAD;
+      var measuredOffset = gyroDelta(e.webkitCompassHeading - topHeading);
+      if (gyroCompassOffset === null) gyroCompassOffset = measuredOffset;
+      else gyroCompassOffset += gyroDelta(measuredOffset - gyroCompassOffset) * 0.12;
     }
 
-    // ローパスで滑らかに（センサーの細かい揺れを吸収）
-    pitch += (Math.max(-90, Math.min(90, pitchTarget)) - pitch) * 0.25;
+    var mode = absolute ? "north" : gyroCompassOffset === null ? "relative"
+      : gyroDeclination === null ? "magnetic" : "north";
+    if (mode === "relative" && gyroNorthMode !== "relative") {
+      gyroPrevHeading = null;
+      gyroYawTarget = yaw;
+    }
+    setGyroNorthMode(mode);
+    if (Math.hypot(vE, vN) > 0.12) {
+      var heading = Math.atan2(vE, vN) / GYRO_RAD;
+      if (absolute || gyroCompassOffset !== null) {
+        // Standard Earth-frame events already have a north reference.
+        if (!absolute) heading += gyroCompassOffset + (gyroDeclination || 0);
+        gyroYawTarget = yaw + gyroDelta(heading - yaw);
+      } else if (gyroPrevHeading !== null) {
+        gyroYawTarget += gyroDelta(heading - gyroPrevHeading);
+      }
+      gyroPrevHeading = heading;
+    }
+
+    pitch += (pitchTarget - pitch) * 0.25;
     yaw += (gyroYawTarget - yaw) * 0.25;
     updateView();
   }
 
   function enableGyro() {
     function start() {
+      if (gyroActive || !stage.classList.contains("is-on") || isGrid) return;
       gyroPrevHeading = null;
+      gyroYawTarget = yaw;
+      gyroCompassOffset = null;
+      gyroLastAbsolute = -Infinity;
+      gyroDeclination = estimateDeclination();
       gyroActive = true;
+      setGyroNorthMode("relative");
+      window.addEventListener("deviceorientationabsolute", onDeviceOrientation);
       window.addEventListener("deviceorientation", onDeviceOrientation);
       gyroBtn.classList.add("is-tracking");
       gyroBtn.setAttribute("aria-pressed", "true");
     }
-    // iOSはユーザー操作の中で許可を求める必要がある
     if (window.DeviceOrientationEvent &&
         typeof DeviceOrientationEvent.requestPermission === "function") {
-      DeviceOrientationEvent.requestPermission().then(function (state) {
+      DeviceOrientationEvent.requestPermission(true).then(function (state) {
         if (state === "granted") start();
       }).catch(function () {});
     } else {
@@ -1412,15 +1460,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function disableGyro() {
-    if (!gyroActive) {
-      gyroBtn.classList.remove("is-tracking");
-      gyroBtn.setAttribute("aria-pressed", "false");
-      return;
-    }
     gyroActive = false;
+    window.removeEventListener("deviceorientationabsolute", onDeviceOrientation);
     window.removeEventListener("deviceorientation", onDeviceOrientation);
     gyroBtn.classList.remove("is-tracking");
     gyroBtn.setAttribute("aria-pressed", "false");
+    gyroBtn.setAttribute("aria-label", "端末の動きで見渡す");
+    gyroBtn.removeAttribute("title");
+    delete gyroBtn.dataset.northMode;
+    gyroNorthMode = null;
   }
 
   gyroBtn.addEventListener("click", function () {
