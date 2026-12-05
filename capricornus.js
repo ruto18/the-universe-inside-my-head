@@ -36,6 +36,64 @@ window.createCapricornus = function (svg, focal) {
   const planeScale = drawingScale / 900;
   const anchorPitch = -17.23271095 * radians;
   const anchorYaw = 43.51341918 * radians;
+  const horizon = svg.querySelector(".capricornus-horizon");
+  const horizonText = horizon.querySelector("text");
+  const actionText = "Alt・Azを表示";
+  let observer = null, timer = null, locating = false;
+  function horizonAngles(latitude, longitude, now) {
+    // USNO approximate sidereal time: UTC approximates UT1 here.
+    // https://aa.usno.navy.mil/faq/GAST and https://aa.usno.navy.mil/faq/alt_az
+    const days = now / 86400000 - 10957.5;
+    const sidereal = ((18.697374558 + 24.06570982441908 * days) % 24) * 15;
+    // First-order precession from J2000, enough for a 0.1° sky readout.
+    const ra0 = (360 - anchorYaw / radians) * radians;
+    const years = days / 365.25;
+    const ra = ra0 + years * (46.124 + 20.043 * Math.sin(ra0) * Math.tan(anchorPitch)) * radians / 3600;
+    const dec = anchorPitch + years * 20.043 * Math.cos(ra0) * radians / 3600;
+    const hour = (sidereal + longitude) * radians - ra;
+    const lat = latitude * radians;
+    const east = -Math.cos(dec) * Math.sin(hour);
+    const north = Math.cos(lat) * Math.sin(dec) - Math.sin(lat) * Math.cos(dec) * Math.cos(hour);
+    const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(hour);
+    const alt = Math.atan2(up, Math.hypot(east, north)) / radians;
+    const az = (Math.atan2(east, north) / radians + 360) % 360;
+    return { alt, az };
+  }
+  function updateHorizon() {
+    if (!observer || document.hidden) return;
+    const { alt, az } = horizonAngles(observer.latitude, observer.longitude, Date.now());
+    const signedAlt = `${alt < 0 ? "−" : "+"}${Math.abs(alt).toFixed(1)}`;
+    horizonText.textContent = `Alt ${signedAlt}° · Az ${((Math.round(az * 10) % 3600) / 10).toFixed(1)}°`;
+  }
+  function toggleHorizon() {
+    if (locating) return;
+    if (observer) {
+      observer = null; clearInterval(timer); timer = null;
+      horizon.setAttribute("aria-pressed", "false");
+      horizonText.textContent = actionText;
+      return;
+    }
+    if (!navigator.geolocation) { horizonText.textContent = "位置情報を使えません"; return; }
+    locating = true;
+    horizonText.textContent = "位置情報を取得中…";
+    // Location never leaves this page, is not stored, and is only requested on activation.
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      locating = false;
+      observer = { latitude: coords.latitude, longitude: coords.longitude };
+      horizon.setAttribute("aria-pressed", "true");
+      updateHorizon();
+      timer = setInterval(updateHorizon, 10000);
+    }, (error) => {
+      locating = false;
+      horizonText.textContent = error.code === 1 ? "位置情報が許可されていません" : "取得できません · 再試行";
+    }, { timeout: 10000, maximumAge: 0 });
+  }
+  horizon.addEventListener("click", toggleHorizon);
+  horizon.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) toggleHorizon(); }
+  });
+  document.addEventListener("visibilitychange", updateHorizon);
+
   const pC = Math.cos(anchorPitch), pS = Math.sin(anchorPitch);
   const yC = Math.cos(anchorYaw), yS = Math.sin(anchorYaw);
   const points = stars.map(([x, y, r]) => {
@@ -92,8 +150,10 @@ window.createCapricornus = function (svg, focal) {
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
     label.setAttribute("visibility", visible ? "visible" : "hidden");
+    horizon.setAttribute("visibility", visible ? "visible" : "hidden");
+    horizon.setAttribute("tabindex", visible ? "0" : "-1");
     if (visible) {
-      const margin = 12, gap = 15, textWidth = 158, textHeight = 32;
+      const margin = 12, gap = 20, textWidth = 169, textHeight = 54;
       const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
       let x, y;
       if (right + gap + textWidth <= width - margin) {
@@ -107,6 +167,7 @@ window.createCapricornus = function (svg, focal) {
       x = clamp(x, margin, width - textWidth - margin);
       y = clamp(y, margin + 10, height - textHeight - margin);
       label.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${(y + 46).toFixed(2)})`);
     }
   }
 
