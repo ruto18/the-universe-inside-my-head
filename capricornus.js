@@ -1,7 +1,8 @@
 /* User-approved Capricornus trace; direction anchored at Theta Capricorni
    (Hipparcos I/239 ICRS: RA 316.48658082°, declination -17.23271095°).
-   Reference artwork geometry is preserved in the tangent plane, rather
-   than treating the rescaled drawing as individual catalog coordinates. */
+   The trace is projected from the representative point of the browser's
+   time zone, using no location permissions, external calls or IP lookup.
+   Its proportions remain those of the reference artwork. */
 window.createCapricornus = function (svg, focal) {
   const stars = [
     [284.7, 601.6, 6.5],
@@ -37,7 +38,7 @@ window.createCapricornus = function (svg, focal) {
   const anchorYaw = 43.51341918 * radians;
   const pC = Math.cos(anchorPitch), pS = Math.sin(anchorPitch);
   const yC = Math.cos(anchorYaw), yS = Math.sin(anchorYaw);
-  const points = stars.map(([x, y, r]) => {
+  const fixedPoints = stars.map(([x, y, r]) => {
     const el = make("circle", "capricornus-dot");
     el.setAttribute("r", (r * drawingScale).toFixed(3));
     // Inverse of the site's yaw/pitch camera transform. Theta stays
@@ -47,7 +48,46 @@ window.createCapricornus = function (svg, focal) {
     return [yC * u - yS * z, h, yS * u + yC * z, el];
   });
 
+  let points = fixedPoints;
   let pitch = 0, yaw = 0, width = svg.clientWidth, height = svg.clientHeight;
+  function updateSky() {
+    if (document.hidden) return;
+    const zones = window.solarSkyTimeZones;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const location = zones && Object.hasOwn(zones, zone) ? zones[zone] : null;
+    if (!location) {
+      points = fixedPoints;
+      render();
+      return;
+    }
+
+    // Approximate Greenwich sidereal time, with UTC as UT1:
+    // https://aa.usno.navy.mil/faq/GAST and https://aa.usno.navy.mil/faq/alt_az
+    const days = Date.now() / 86400000 - 10957.5;
+    const years = days / 365.25;
+    const [latitude, longitude] = location;
+    const sidereal = (((18.697374558 + 24.06570982441908 * days) % 24) * 15 + longitude) * radians;
+    const ra0 = 316.48658082 * radians;
+    // First-order precession from the ICRS/J2000 axes.
+    const ra = ra0 + years * (46.124 + 20.043 * Math.sin(ra0) * Math.tan(anchorPitch)) * radians / 3600;
+    const dec = anchorPitch + years * 20.043 * Math.cos(ra0) * radians / 3600;
+    const lat = latitude * radians, h = sidereal - ra;
+    const sH = Math.sin(h), cH = Math.cos(h), sD = Math.sin(dec), cD = Math.cos(dec);
+    const sL = Math.sin(lat), cL = Math.cos(lat);
+
+    // The object's ray and the west/south tangents, in the page's axes:
+    // x east, -y up and -z north. Orient the drawing with the local sky
+    // while preserving its proportions and the Theta Capricorni anchor.
+    const center = [-cD * sH, -(sL * sD + cL * cD * cH), sL * cD * cH - cL * sD];
+    const west = [-cH, cL * sH, -sL * sH];
+    const south = [-sD * sH, sL * cD - cL * sD * cH, sL * sD * cH + cL * cD];
+    points = fixedPoints.map((point, i) => {
+      const [x, y] = stars[i];
+      const u = (x - 595.8) * planeScale, v = (y - 619.2) * planeScale;
+      return [...center.map((value, j) => value + u * west[j] + v * south[j]), point[3]];
+    });
+    render();
+  }
   function render() {
     if (!width || !height) return;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -91,6 +131,9 @@ window.createCapricornus = function (svg, focal) {
     height = svg.clientHeight;
     render();
   }).observe(svg);
+  updateSky();
+  setInterval(updateSky, 5000);
+  document.addEventListener("visibilitychange", updateSky);
   return function setView(p, y) {
     pitch = p * radians;
     yaw = y * radians;
