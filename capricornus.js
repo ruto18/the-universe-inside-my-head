@@ -21,6 +21,7 @@ window.createCapricornus = function (svg, focal) {
   const edges = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[1,7],[7,8],[8,9],[9,10],[10,11],[11,4]];
   const radians = Math.PI / 180, near = 0.015;
   const link = svg.querySelector("a");
+  const coordinates = svg.querySelector(".capricornus-local-coordinates");
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, cls) => {
     const el = document.createElementNS(ns, tag);
@@ -57,6 +58,7 @@ window.createCapricornus = function (svg, focal) {
     const location = zones && Object.hasOwn(zones, zone) ? zones[zone] : null;
     if (!location) {
       points = fixedPoints;
+      coordinates.textContent = "";
       render();
       return;
     }
@@ -79,6 +81,12 @@ window.createCapricornus = function (svg, focal) {
     // x east, -y up and -z north. Orient the drawing with the local sky
     // while preserving its proportions and the Theta Capricorni anchor.
     const center = [-cD * sH, -(sL * sD + cL * cD * cH), sL * cD * cH - cL * sD];
+    const alt = Math.atan2(-center[1], Math.hypot(center[0], center[2])) / radians;
+    const az = (Math.atan2(center[0], -center[2]) / radians + 360) % 360;
+    const roundedAlt = Math.round(alt * 10) / 10;
+    const roundedAz = (Math.round(az * 10) % 3600) / 10;
+    coordinates.textContent = `≈ Alt ${roundedAlt < 0 ? "−" : "+"}${Math.abs(roundedAlt).toFixed(1)}° · Az ${roundedAz.toFixed(1)}°`;
+
     const west = [-cH, cL * sH, -sL * sH];
     const south = [-sD * sH, sL * cD - cL * sD * cH, sL * sD * cH + cL * cD];
     points = fixedPoints.map((point, i) => {
@@ -102,11 +110,13 @@ window.createCapricornus = function (svg, focal) {
       const t = (near - a[2]) / (b[2] - a[2]);
       return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), near];
     };
-    let visible = false, d = "";
+    let visible = false, d = "", left = Infinity, right = -Infinity, bottom = -Infinity;
     for (const [i, j] of edges) {
       const a = view[i], b = view[j];
       if (a[2] < near && b[2] < near) continue;
       const [x1, y1] = project(clip(a, b)), [x2, y2] = project(clip(b, a));
+      left = Math.min(left, x1, x2); right = Math.max(right, x1, x2);
+      bottom = Math.max(bottom, y1, y2);
       d += `M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
       // Only put the link in keyboard navigation when some part of it is visible.
       if (Math.max(x1, x2) >= 0 && Math.min(x1, x2) <= width &&
@@ -124,6 +134,13 @@ window.createCapricornus = function (svg, focal) {
       if (x >= 0 && x <= width && y >= 0 && y <= height) visible = true;
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
+    const y = bottom + 23, margin = 85;
+    const show = Boolean(coordinates.textContent) && visible && y + 5 <= height && y >= 12 && width >= margin * 2;
+    coordinates.setAttribute("visibility", show ? "visible" : "hidden");
+    if (show) {
+      coordinates.setAttribute("x", Math.max(margin, Math.min((left + right) / 2, width - margin)).toFixed(2));
+      coordinates.setAttribute("y", y.toFixed(2));
+    }
   }
 
   new ResizeObserver(() => {
