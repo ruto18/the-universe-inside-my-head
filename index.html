@@ -923,6 +923,9 @@ document.addEventListener("DOMContentLoaded", function () {
      OFF = 首を下げて足元の太陽系を見ている (pitch -90)
      ON  = 首を持ち上げて見上げた状態 (pitch +25) */
   function turnOn() {
+    cardOrbit = cardOrbitRamp = 0;
+    world.style.setProperty("--card-orbit", "0deg");
+    markCardInteraction();
     sunToggle.textContent = "ON";
     sunToggle.setAttribute("aria-pressed", "true");
     stage.classList.add("is-on");
@@ -933,6 +936,7 @@ document.addEventListener("DOMContentLoaded", function () {
     /* 最初のBOX（仰角firstBoxElev・方位0）が画面中央に来る角度まで首を上げる */
     animateView(firstBoxElev, 0, 2400, function () {
       stage.classList.add("is-live");
+      markCardInteraction();
     });
   }
 
@@ -1451,7 +1455,7 @@ document.addEventListener("DOMContentLoaded", function () {
       var azim = i * GOLDEN_ANGLE;
       if (i === 0) firstBoxElev = elev;
       boxes[i].style.transform =
-        "rotateY(" + azim + "deg)" +
+        "rotateY(var(--card-orbit, 0deg)) rotateY(" + azim + "deg)" +
         " rotateX(" + (-elev) + "deg)" +
         " translateZ(" + (-RADIUS) + "px)";
       var inner = boxes[i].querySelector(".box-inner");
@@ -1511,6 +1515,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   stage.addEventListener("pointerdown", function (e) {
     dragDist = 0;
+    markCardInteraction();
     if (!stage.classList.contains("is-live")) return;
     if (gyroActive) return; // 端末の動きで見渡し中はドラッグと競合させない
     isDragging = true;
@@ -1522,6 +1527,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   stage.addEventListener("pointermove", function (e) {
     if (!isDragging) return;
+    markCardInteraction();
     var dx = e.clientX - lastX;
     var dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -1543,6 +1549,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function endDrag() {
     if (!isDragging) return;
+    markCardInteraction();
     isDragging = false;
     stage.classList.remove("is-dragging");
   }
@@ -1554,6 +1561,7 @@ document.addEventListener("DOMContentLoaded", function () {
   /* ホイール: 縦で見上げ/見下ろし、横で左右 */
   stage.addEventListener("wheel", function (e) {
     if (!stage.classList.contains("is-live")) return;
+    markCardInteraction();
     e.preventDefault();
     yaw += e.deltaX * 0.1;
     pitch += e.deltaY * 0.1;
@@ -1578,9 +1586,36 @@ document.addEventListener("DOMContentLoaded", function () {
   updateClock();
   window.__updateClock = updateClock;
 
-  // 時刻だけ更新し、視点は操作・端末の動き・ON/OFFのときだけ変える。
-  function clockLoop() {
+  // カードだけを、以前の視点の自動回転と同じ向き・速度で周回させる。
+  // 視点、足元、背景、山羊座にはこの角度を適用しない。
+  var cardOrbit = 0;
+  var cardOrbitRamp = 0;
+  var CARD_ORBIT_SPEED = 1.0; // 度/秒
+  var CARD_IDLE_DELAY = 3000;
+  var cardLastInteraction = performance.now();
+  var lastFrame = null;
+  var reduceOrbitMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+  function markCardInteraction() {
+    cardLastInteraction = performance.now();
+  }
+
+  function clockLoop(t) {
     if (!boxAnimating) updateClock();
+    var dt = lastFrame === null ? 0 : Math.min(0.1, (t - lastFrame) / 1000);
+    lastFrame = t;
+    var orbitAvailable = stage.classList.contains("is-live") && !isGrid && !boxAnimating &&
+      !viewAnim && !gyroActive && !reduceOrbitMotion.matches && !document.hidden;
+    if (orbitAvailable) {
+      var idle = !isDragging && (t - cardLastInteraction) > CARD_IDLE_DELAY;
+      cardOrbitRamp += ((idle ? 1 : 0) - cardOrbitRamp) * Math.min(1, dt * 0.8);
+      if (cardOrbitRamp > 0.001) {
+        cardOrbit = (cardOrbit + CARD_ORBIT_SPEED * cardOrbitRamp * dt) % 360;
+        world.style.setProperty("--card-orbit", cardOrbit.toFixed(5) + "deg");
+      }
+    } else {
+      cardOrbitRamp = 0;
+    }
     requestAnimationFrame(clockLoop);
   }
   requestAnimationFrame(clockLoop);
