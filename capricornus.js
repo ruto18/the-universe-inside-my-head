@@ -37,7 +37,7 @@ window.createCapricornus = function (svg, focal) {
   const anchorYaw = 43.51341918 * radians;
   const horizon = svg.querySelector(".capricornus-horizon");
   const horizonText = horizon.querySelector("text");
-  const actionText = "Alt・Azを表示";
+  const actionText = "Use my location";
   let observer = null, timer = null, watcher = null, locating = false;
   let horizontal = null;
   function horizonAngles(latitude, longitude, now) {
@@ -78,9 +78,9 @@ window.createCapricornus = function (svg, focal) {
       horizonText.textContent = actionText;
       return;
     }
-    if (!navigator.geolocation) { horizonText.textContent = "位置情報を使えません"; return; }
+    if (!navigator.geolocation) { horizonText.textContent = "Use my location"; return; }
     locating = true;
-    horizonText.textContent = "位置情報を取得中…";
+    horizonText.textContent = "Locating…";
     // Location never leaves this page, is not stored, and is only requested on activation.
     watcher = navigator.geolocation.watchPosition(({ coords }) => {
       locating = false;
@@ -95,7 +95,7 @@ window.createCapricornus = function (svg, focal) {
       watcher = null; observer = null; horizontal = null;
       clearInterval(timer); timer = null;
       horizon.setAttribute("aria-pressed", "false");
-      horizonText.textContent = error.code === 1 ? "位置情報が許可されていません" : "取得できません · 再試行";
+      horizonText.textContent = error.code === 1 ? "Enable location in browser" : actionText;
       render();
     }, { timeout: 10000, maximumAge: 0 });
   }
@@ -134,10 +134,10 @@ window.createCapricornus = function (svg, focal) {
       return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), near];
     };
     let visible = false, d = "";
-    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    let left = Infinity, right = -Infinity, bottom = -Infinity;
     const bound = (x, y) => {
       left = Math.min(left, x); right = Math.max(right, x);
-      top = Math.min(top, y); bottom = Math.max(bottom, y);
+      bottom = Math.max(bottom, y);
     };
     for (const [i, j] of edges) {
       const a = view[i], b = view[j];
@@ -161,23 +161,17 @@ window.createCapricornus = function (svg, focal) {
       if (x >= 0 && x <= width && y >= 0 && y <= height) visible = true;
     });
     link.setAttribute("tabindex", visible ? "0" : "-1");
-    horizon.setAttribute("visibility", visible ? "visible" : "hidden");
-    horizon.setAttribute("tabindex", visible ? "0" : "-1");
-    if (visible) {
-      const margin = 12, gap = 20, textWidth = 169, textHeight = 14;
-      const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
-      let x, y;
-      if (right + gap + textWidth <= width - margin) {
-        x = right + gap; y = top + 10;
-      } else if (left - gap - textWidth >= margin) {
-        x = left - gap - textWidth; y = top + 10;
-      } else {
-        x = (clamp(left, margin, width - margin) + clamp(right, margin, width - margin) - textWidth) / 2;
-        y = bottom + gap + textHeight <= height - margin ? bottom + gap + 10 : top - gap - textHeight;
-      }
-      x = clamp(x, margin, width - textWidth - margin);
-      y = clamp(y, margin + 10, height - textHeight - margin);
-      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    const margin = 12, halfWidth = 81;
+    const baseline = bottom + 23;
+    // Stay under the figure; don't move the label to the side or overlap it
+    // when the bottom of the figure is at the edge of the viewport.
+    const showHorizon = visible && baseline + 12 <= height &&
+      baseline >= margin && width >= halfWidth * 2 + margin * 2;
+    horizon.setAttribute("visibility", showHorizon ? "visible" : "hidden");
+    horizon.setAttribute("tabindex", showHorizon ? "0" : "-1");
+    if (showHorizon) {
+      const x = Math.max(margin + halfWidth, Math.min((left + right) / 2, width - margin - halfWidth));
+      horizon.setAttribute("transform", `translate(${x.toFixed(2)} ${baseline.toFixed(2)})`);
     }
   }
 
