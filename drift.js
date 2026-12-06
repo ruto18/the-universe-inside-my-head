@@ -21,9 +21,13 @@
   ["red-hat-character.webp",-34,76.08,20,5.8,1.3,-1,17,0.6666666666666666]
   ];
 
-  // Waking and making something play consecutively on one drifting card.
-  const videoMotion = ["headphones-duo-actions.webp", 19, -27, 19, 6.3, 3.05, 1, 12, 1];
-  const videoFile = "headphones-duo-actions.mp4";
+  // Two independent loops on separate routes, with opposite directions.
+  const videoMotion = [
+    { file: "headphones-duo-waking.mp4",
+      config: ["headphones-duo-actions.webp", 19, -27, 19, 6.3, 3.05, 1, 12, 1] },
+    { file: "headphones-duo-making.mp4",
+      config: ["headphones-duo-making.webp", 151, -55, 19, 6.3, 5.3, -1, 10, 1] }
+  ];
 
   const state = ([, bearing, latitude, height, depth, phase, direction, inclination, aspect], seconds) => {
     const t = (seconds % PERIOD) * SPEED * DEG;
@@ -224,17 +228,18 @@
     const sprites = motion.map(config => ({ config, image: new Image(), texture: null }));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sheets = papers.map(paper => ({ paper, image: new Image(), texture: null }));
-    const animatedDuo = { config: videoMotion, image: new Image(), texture: null };
-    const objects = [...sprites, ...sheets, animatedDuo];
-    const video = document.createElement("video");
-    video.className = "panorama-source";
-    video.setAttribute("aria-hidden", "true");
-    video.setAttribute("playsinline", "");
-    video.setAttribute("muted", "");
-    video.tabIndex = -1;
-    video.playsInline = video.muted = video.defaultMuted = video.loop = true;
-    video.preload = "none";
-    let videoTexture = null, videoTime = -1;
+    const animated = videoMotion.map(({file, config}) => {
+      const video = document.createElement("video");
+      video.className = "panorama-source";
+      video.setAttribute("aria-hidden", "true");
+      video.setAttribute("playsinline", "");
+      video.setAttribute("muted", "");
+      video.tabIndex = -1;
+      video.playsInline = video.muted = video.defaultMuted = video.loop = true;
+      video.preload = "none";
+      return { config, image: new Image(), texture: null, file, video, videoTexture: null, videoTime: -1 };
+    });
+    const objects = [...sprites, ...sheets, ...animated];
     const quad = new Float32Array(28);
     const paperVertices = new Float32Array(PAPER_ROWS * PAPER_COLS * 7);
     const curve = new Float64Array(193), along = new Float64Array(193), depth = new Float64Array(193);
@@ -263,22 +268,23 @@
       schedule();
     }
 
-    function uploadVideo() {
-      if (video.readyState < 2 || gl.isContextLost()) return;
-      if (videoTexture && Math.abs(video.currentTime - videoTime) < 0.046) return;
-      if (!videoTexture) {
-        videoTexture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+    function uploadVideo(sprite) {
+      const {video} = sprite;
+      if (video.paused || video.readyState < 2 || gl.isContextLost()) return;
+      if (sprite.videoTexture && Math.abs(video.currentTime - sprite.videoTime) < 0.046) return;
+      if (!sprite.videoTexture) {
+        sprite.videoTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, sprite.videoTexture);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
       } else {
-        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+        gl.bindTexture(gl.TEXTURE_2D, sprite.videoTexture);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
       }
-      videoTime = video.currentTime;
+      sprite.videoTime = video.currentTime;
     }
 
     function drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen) {
@@ -341,7 +347,7 @@
         return;
       }
       const width = canvas.clientWidth, height = canvas.clientHeight;
-      if (!width || !height || !objects.some(sprite => sprite.texture)) return;
+      if (!width || !height || !objects.some(sprite => sprite.texture || sprite.videoTexture)) return;
       const scale = Math.min(window.devicePixelRatio || 1, 2240 / Math.max(width, height));
       const bw = Math.max(1, Math.round(width * scale)), bh = Math.max(1, Math.round(height * scale));
       if (canvas.width !== bw) canvas.width = bw;
@@ -353,11 +359,11 @@
       const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
       const m = gyroBasis || [cy,0,sy,sp*sy,cp,-sp*cy,-cp*sy,sp,cp*cy];
       const sx = 2 * perspective / width, syScreen = -2 * perspective / height;
-      if (!reduced.matches && !video.paused) uploadVideo();
-      const sorted = objects.filter(sprite => sprite.texture || (sprite === animatedDuo && videoTexture))
+      if (!reduced.matches) for (const sprite of animated) uploadVideo(sprite);
+      const sorted = objects.filter(sprite => sprite.texture || sprite.videoTexture)
         .map(sprite => {
-          const packed = sprite === animatedDuo && !reduced.matches && Boolean(videoTexture);
-          return { texture: packed ? videoTexture : sprite.texture, packed,
+          const packed = !reduced.matches && Boolean(sprite.videoTexture);
+          return { texture: packed ? sprite.videoTexture : sprite.texture, packed,
           ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) };
         }).filter(sprite => sprite.texture)
         .sort((a, b) => b.distance - a.distance);
@@ -403,10 +409,12 @@
       const now = performance.now();
       if (active && !document.hidden && !reduced.matches) {
         if (since === null) since = now;
-        if (!video.hasAttribute("src")) video.src = "media/drift/" + videoFile;
-        if (video.paused) video.play().catch(() => {});
+        for (const {video, file} of animated) {
+          if (!video.hasAttribute("src")) video.src = "media/drift/" + file;
+          if (video.paused) video.play().catch(() => {});
+        }
       } else {
-        if (!video.paused) video.pause();
+        for (const {video} of animated) if (!video.paused) video.pause();
         if (since !== null) elapsed += now - since;
         since = null;
         if (frame) cancelAnimationFrame(frame);
@@ -417,7 +425,7 @@
     }
 
     try { setup(); } catch { return inactive; }
-    canvas.after(video);
+    canvas.after(...animated.map(sprite => sprite.video));
     for (const sprite of objects) {
       sprite.image.onload = () => upload(sprite);
       sprite.image.src = "media/drift/" + (sprite.paper ? sprite.paper.file : sprite.config[0]);
@@ -433,8 +441,10 @@
     });
     canvas.addEventListener("webglcontextrestored", () => {
       try { setup(); } catch { return; }
-      videoTexture = null;
-      videoTime = -1;
+      for (const sprite of animated) {
+        sprite.videoTexture = null;
+        sprite.videoTime = -1;
+      }
       for (const sprite of objects) {
         sprite.texture = null;
         upload(sprite);
