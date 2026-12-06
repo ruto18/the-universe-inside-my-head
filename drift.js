@@ -21,6 +21,10 @@
   ["red-hat-character.webp",-34,76.08,20,5.8,1.3,-1,17,0.6666666666666666]
   ];
 
+  // Waking and making something play consecutively on one drifting card.
+  const videoMotion = ["headphones-duo-actions.webp", 19, -27, 19, 6.3, 3.05, 1, 12, 1];
+  const videoFile = "headphones-duo-actions.mp4";
+
   const state = ([, bearing, latitude, height, depth, phase, direction, inclination, aspect], seconds) => {
     const t = (seconds % PERIOD) * SPEED * DEG;
     const lo = bearing * DEG + direction * t + 0.45 * DEG * (
@@ -143,7 +147,7 @@
     const inactive = { setView() {}, setActive() {} };
     if (!gl) return inactive;
 
-    let paperFace, backColor;
+    let paperFace, backColor, packedVideo;
 
     function setup() {
       const shader = (type, source) => {
@@ -171,9 +175,19 @@
         varying float vShade;
         uniform sampler2D uSprite;
         uniform bool uPaper;
+        uniform bool uPackedVideo;
         uniform vec3 uBack;
         void main() {
-          vec4 color = texture2D(uSprite, vUV);
+          vec4 color;
+          if (uPackedVideo) {
+            // H.264 color on the left, grayscale alpha on the right.
+            float x = clamp(vUV.x, 0.00131, 0.99869) * 0.5;
+            vec3 rgb = texture2D(uSprite, vec2(x, vUV.y)).rgb;
+            float alpha = smoothstep(0.015, 0.985, texture2D(uSprite, vec2(x + 0.5, vUV.y)).r);
+            color = vec4(rgb * alpha, alpha);
+          } else {
+            color = texture2D(uSprite, vUV);
+          }
           if (uPaper) {
             if (color.a < 0.12) discard;
             color.rgb = (gl_FrontFacing ? color.rgb : uBack * color.a) * vShade;
@@ -188,6 +202,7 @@
       const shade = gl.getAttribLocation(program, "aShade");
       paperFace = gl.getUniformLocation(program, "uPaper");
       backColor = gl.getUniformLocation(program, "uBack");
+      packedVideo = gl.getUniformLocation(program, "uPackedVideo");
       gl.uniform1i(paperFace, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, paperVertices.byteLength, gl.DYNAMIC_DRAW);
@@ -209,7 +224,17 @@
     const sprites = motion.map(config => ({ config, image: new Image(), texture: null }));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sheets = papers.map(paper => ({ paper, image: new Image(), texture: null }));
-    const objects = [...sprites, ...sheets];
+    const animatedDuo = { config: videoMotion, image: new Image(), texture: null };
+    const objects = [...sprites, ...sheets, animatedDuo];
+    const video = document.createElement("video");
+    video.className = "panorama-source";
+    video.setAttribute("aria-hidden", "true");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("muted", "");
+    video.tabIndex = -1;
+    video.playsInline = video.muted = video.defaultMuted = video.loop = true;
+    video.preload = "none";
+    let videoTexture = null, videoTime = -1;
     const quad = new Float32Array(28);
     const paperVertices = new Float32Array(PAPER_ROWS * PAPER_COLS * 7);
     const curve = new Float64Array(193), along = new Float64Array(193), depth = new Float64Array(193);
@@ -236,6 +261,24 @@
       if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
       dirty = true;
       schedule();
+    }
+
+    function uploadVideo() {
+      if (video.readyState < 2 || gl.isContextLost()) return;
+      if (videoTexture && Math.abs(video.currentTime - videoTime) < 0.046) return;
+      if (!videoTexture) {
+        videoTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      }
+      videoTime = video.currentTime;
     }
 
     function drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen) {
@@ -310,15 +353,20 @@
       const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
       const m = gyroBasis || [cy,0,sy,sp*sy,cp,-sp*cy,-cp*sy,sp,cp*cy];
       const sx = 2 * perspective / width, syScreen = -2 * perspective / height;
-      const sorted = objects.filter(sprite => sprite.texture)
-        .map(sprite => ({ texture: sprite.texture,
-          ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) }))
+      if (!reduced.matches && !video.paused) uploadVideo();
+      const sorted = objects.filter(sprite => sprite.texture || (sprite === animatedDuo && videoTexture))
+        .map(sprite => {
+          const packed = sprite === animatedDuo && !reduced.matches && Boolean(videoTexture);
+          return { texture: packed ? videoTexture : sprite.texture, packed,
+          ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) };
+        }).filter(sprite => sprite.texture)
         .sort((a, b) => b.distance - a.distance);
 
       // Use the same camera basis as the CSS world and the constellation.
       for (const a of sorted) {
         const ca = Math.cos(a.lo), sa = Math.sin(a.lo), cl = Math.cos(a.la), sl = Math.sin(a.la);
         const cr = Math.cos(a.tilt), sr = Math.sin(a.tilt);
+        gl.uniform1i(packedVideo, a.packed ? 1 : 0);
         if (a.paper) {
           drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen);
           continue;
@@ -355,7 +403,10 @@
       const now = performance.now();
       if (active && !document.hidden && !reduced.matches) {
         if (since === null) since = now;
+        if (!video.hasAttribute("src")) video.src = "media/drift/" + videoFile;
+        if (video.paused) video.play().catch(() => {});
       } else {
+        if (!video.paused) video.pause();
         if (since !== null) elapsed += now - since;
         since = null;
         if (frame) cancelAnimationFrame(frame);
@@ -366,6 +417,7 @@
     }
 
     try { setup(); } catch { return inactive; }
+    canvas.after(video);
     for (const sprite of objects) {
       sprite.image.onload = () => upload(sprite);
       sprite.image.src = "media/drift/" + (sprite.paper ? sprite.paper.file : sprite.config[0]);
@@ -381,6 +433,8 @@
     });
     canvas.addEventListener("webglcontextrestored", () => {
       try { setup(); } catch { return; }
+      videoTexture = null;
+      videoTime = -1;
       for (const sprite of objects) {
         sprite.texture = null;
         upload(sprite);
