@@ -151,7 +151,7 @@
     const inactive = { setView() {}, setActive() {} };
     if (!gl) return inactive;
 
-    let paperFace, backColor, packedVideo;
+    let paperFace, backColor, packedVideo, videoFrame;
 
     function setup() {
       const shader = (type, source) => {
@@ -180,17 +180,33 @@
         uniform sampler2D uSprite;
         uniform bool uPaper;
         uniform bool uPackedVideo;
+        uniform bool uVideoFrame;
         uniform vec3 uBack;
         void main() {
+          vec2 uv = vUV;
+          if (uVideoFrame) {
+            float edge = min(min(vUV.x, 1.0 - vUV.x), min(vUV.y, 1.0 - vUV.y));
+            // The rectangle has a white backing and a thin graphite outline.
+            if (edge < 0.06) {
+              float coverage = smoothstep(0.001, 0.004, edge);
+              float gray = mix(0.45, 1.0, smoothstep(0.009, 0.014, edge));
+              gl_FragColor = vec4(vec3(gray * coverage), coverage);
+              return;
+            }
+            uv = (vUV - 0.06) / 0.88;
+          }
           vec4 color;
           if (uPackedVideo) {
             // H.264 color on the left, grayscale alpha on the right.
-            float x = clamp(vUV.x, 0.00131, 0.99869) * 0.5;
-            vec3 rgb = texture2D(uSprite, vec2(x, vUV.y)).rgb;
-            float alpha = smoothstep(0.015, 0.985, texture2D(uSprite, vec2(x + 0.5, vUV.y)).r);
+            float x = clamp(uv.x, 0.00131, 0.99869) * 0.5;
+            vec3 rgb = texture2D(uSprite, vec2(x, uv.y)).rgb;
+            float alpha = smoothstep(0.015, 0.985, texture2D(uSprite, vec2(x + 0.5, uv.y)).r);
             color = vec4(rgb * alpha, alpha);
           } else {
-            color = texture2D(uSprite, vUV);
+            color = texture2D(uSprite, uv);
+          }
+          if (uVideoFrame) {
+            color = vec4(color.rgb + (1.0 - color.a), 1.0);
           }
           if (uPaper) {
             if (color.a < 0.12) discard;
@@ -207,6 +223,7 @@
       paperFace = gl.getUniformLocation(program, "uPaper");
       backColor = gl.getUniformLocation(program, "uBack");
       packedVideo = gl.getUniformLocation(program, "uPackedVideo");
+      videoFrame = gl.getUniformLocation(program, "uVideoFrame");
       gl.uniform1i(paperFace, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, paperVertices.byteLength, gl.DYNAMIC_DRAW);
@@ -363,7 +380,7 @@
       const sorted = objects.filter(sprite => sprite.texture || sprite.videoTexture)
         .map(sprite => {
           const packed = !reduced.matches && Boolean(sprite.videoTexture);
-          return { texture: packed ? sprite.videoTexture : sprite.texture, packed,
+          return { texture: packed ? sprite.videoTexture : sprite.texture, packed, framed: Boolean(sprite.video),
           ...(sprite.paper ? paperState(sprite.paper, seconds) : state(sprite.config, seconds)) };
         }).filter(sprite => sprite.texture)
         .sort((a, b) => b.distance - a.distance);
@@ -373,14 +390,17 @@
         const ca = Math.cos(a.lo), sa = Math.sin(a.lo), cl = Math.cos(a.la), sl = Math.sin(a.la);
         const cr = Math.cos(a.tilt), sr = Math.sin(a.tilt);
         gl.uniform1i(packedVideo, a.packed ? 1 : 0);
+        gl.uniform1i(videoFrame, a.framed ? 1 : 0);
         if (a.paper) {
           drawPaper(a, ca, sa, cl, sl, cr, sr, m, sx, syScreen);
           continue;
         }
+        // Expand the quad by the margin so the footage itself stays the same size.
+        const hh = a.framed ? a.halfHeight / 0.88 : a.halfHeight;
         for (let i = 0; i < 4; i++) {
           const [u, v] = corners[i];
-          const horizontal = a.halfHeight * (u * a.aspect * cr - v * sr);
-          const vertical = a.halfHeight * (u * a.aspect * sr + v * cr);
+          const horizontal = hh * (u * a.aspect * cr - v * sr);
+          const vertical = hh * (u * a.aspect * sr + v * cr);
           const x = a.distance * cl * sa + horizontal * ca - vertical * sl * sa;
           const y = -a.distance * sl - vertical * cl;
           const z = -a.distance * cl * ca + horizontal * sa + vertical * sl * ca;
