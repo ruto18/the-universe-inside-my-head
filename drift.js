@@ -185,15 +185,34 @@
         void main() {
           vec2 uv = vUV;
           if (uVideoFrame) {
-            float edge = min(min(vUV.x, 1.0 - vUV.x), min(vUV.y, 1.0 - vUV.y));
-            // The rectangle has a white backing and a thin graphite outline.
-            if (edge < 0.06) {
+            vec2 nearest = min(vUV, 1.0 - vUV);
+            float edge = min(nearest.x, nearest.y);
+            if (edge < 0.083) {
+              // Follow each walnut rail lengthwise, with miter joints in the corners.
+              if (edge >= 0.068) {
+                gl_FragColor = vec4(1.0);
+                return;
+              }
+              bool horizontal = nearest.y <= nearest.x;
+              float along = horizontal ? vUV.x : vUV.y + 0.31;
+              float rail = edge / 0.068;
+              float grain = sin(rail * 39.0 + 1.1 * sin(along * 15.0))
+                + 0.55 * sin(rail * 76.0 + along * 24.0)
+                + 0.32 * sin(rail * 19.0 - along * 10.0);
+              vec3 wood = vec3(0.29, 0.155, 0.088);
+              wood += grain * vec3(0.041, 0.026, 0.015);
+              float ridge = smoothstep(0.06, 0.17, rail) * (1.0 - smoothstep(0.22, 0.4, rail));
+              wood += ridge * vec3(0.18, 0.12, 0.075);
+              float rabbet = smoothstep(0.70, 0.79, rail) * (1.0 - smoothstep(0.83, 0.94, rail));
+              wood += rabbet * vec3(0.12, 0.08, 0.045);
+              wood *= mix(0.67, 1.0, smoothstep(0.035, 0.15, rail));
+              wood *= 1.0 - 0.43 * smoothstep(0.87, 1.0, rail);
+              wood *= mix(0.68, 1.0, smoothstep(0.001, 0.006, abs(nearest.x - nearest.y)));
               float coverage = smoothstep(0.001, 0.004, edge);
-              float gray = mix(0.45, 1.0, smoothstep(0.009, 0.014, edge));
-              gl_FragColor = vec4(vec3(gray * coverage), coverage);
+              gl_FragColor = vec4(wood * coverage, coverage);
               return;
             }
-            uv = (vUV - 0.06) / 0.88;
+            uv = (vUV - 0.083) / 0.834;
           }
           vec4 color;
           if (uPackedVideo) {
@@ -396,7 +415,7 @@
           continue;
         }
         // Expand the quad by the margin so the footage itself stays the same size.
-        const hh = a.framed ? a.halfHeight / 0.88 : a.halfHeight;
+        const hh = a.framed ? a.halfHeight / 0.834 : a.halfHeight;
         for (let i = 0; i < 4; i++) {
           const [u, v] = corners[i];
           const horizontal = hh * (u * a.aspect * cr - v * sr);
